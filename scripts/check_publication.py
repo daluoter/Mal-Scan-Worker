@@ -45,6 +45,8 @@ PRIVATE_FILES = frozenset(
         "recovery-rehearsal.json",
         "notification-test.json",
         "guarded-registry-operation.json",
+        "migration.json",
+        "migration-progress.json",
         ".checkpoint-auth.key",
         "deployments-before.txt",
         "deployments-after.txt",
@@ -74,7 +76,9 @@ def private_rule(path: str, mode: str) -> str | None:
     name = parts[-1]
     if any(
         part in PRIVATE_DIRECTORIES
-        or part.startswith(("malscan-v2-auto-plan.", "malscan-v2-legacy-cleanup."))
+        or part.startswith(
+            ("malscan-v2-auto-plan.", "malscan-v2-legacy-cleanup.", "malscan-v2-q06.")
+        )
         for part in parts[:-1]
     ):
         return "private_operator_directory"

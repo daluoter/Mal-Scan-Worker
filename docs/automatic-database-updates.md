@@ -604,9 +604,7 @@ controller 成功執行至 23:29:44，涵蓋前述發布準備與候選建置，
 查核 `active` checkpoint，再做人工變更。不能只因排程顯示 PAUSED 就同時修改 Job。
 僅暫停而未改動來源或 Job 時，可重新執行 `enable`；它會重新啟用政策並要求新的健康點。
 
-**本批沒有跨功能版本的自動 adoption 指令。** 人工發布新 worker／backend 後，原 plan 的來源與 Job 核對會停止；
-需要依新成功 maintenance checkpoint 做另一輪核准與私有狀態遷移，保留原所有權與回退紀錄。
-不要用刪除 operations bucket、覆寫 state 或另建空 ledger 的方式重裝。下一次功能發布應將這個遷移納入同一批部署。
+首次安裝的 `apply` 只建立初始核准來源。跨功能版本發布使用獨立遷移流程，依已驗證的候選映像更新 Job、Scheduler 與私有狀態，保留原映像所有權及回退紀錄。恢復排程前須通過新來源的暫停探測。[Q-06 部署與驗收](deploy-q06-office-xor.md)
 
 ## 告警如何驗證
 

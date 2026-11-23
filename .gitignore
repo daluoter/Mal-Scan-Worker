@@ -118,3 +118,6 @@ notification-test.json
 apply-state.json
 malscan-v2-*-path.txt
 billing-exports/
+migration.json
+migration-progress.json
+malscan-v2-q06.*/

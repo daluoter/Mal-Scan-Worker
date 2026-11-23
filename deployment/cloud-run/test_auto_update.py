@@ -368,11 +368,13 @@ class ControllerTests(unittest.TestCase):
 
     def test_monthly_counter_blocks_thirteenth_build_before_submission(self):
         self.enabled()
-        # Distinct earlier UTC days in this month, independent of today's date.
-        self.now = self.now.replace(day=20)
+        # Advance to a month with twelve earlier UTC days without moving the
+        # clock before the database has become eligible for an update.
+        self.now = (self.now.replace(day=1) + timedelta(days=32)).replace(day=20)
+        month = self.now.strftime("%Y%m")
         attempts = [
             {
-                "release": f"db-202611{i:02d}T010000Z-123456789abc",
+                "release": f"db-{month}{i:02d}T010000Z-123456789abc",
                 "started_at": self.now.replace(day=i).isoformat(),
             }
             for i in range(1, 13)

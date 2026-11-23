@@ -153,6 +153,15 @@ class PublicationGuardTests(unittest.TestCase):
         self.stage(".malscan-v2-operations/secret.example", PRIVATE)
         self.assertEqual(self.guard(expect=1)["blocked_files"], 1)
 
+    def test_migration_plan_and_private_release_directory_are_blocked(self):
+        for name in (
+            "copied/migration.json",
+            "copied/migration-progress.json",
+            "copied/malscan-v2-q06.private/maintenance-prepare.json",
+        ):
+            self.stage(name, PRIVATE)
+        self.assertEqual(self.guard(expect=1)["blocked_files"], 3)
+
     def test_unicode_newline_and_tab_paths_never_reach_output(self):
         self.stage("中文\n目錄\t/malscan-report-" + PRIVATE + ".json", PRIVATE)
         report = self.guard(expect=1)
