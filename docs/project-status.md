@@ -17,9 +17,9 @@
 | 密碼與文件 | PDF／支援的 Office 解鎖、逐檔三次、錯誤提示及 F-11 附件三案完成限定驗收 |
 | 自動維護 | 排程、告警、一次更新、同候選復原與一次舊映像清理已取得證據；P0-12 整項仍進行中 |
 | 資料與成本 | GCS 11/20 驗收 3 個保存物件到期後皆缺席；11 月 SKU 已確認主要淨費用是映像儲存；11/16 同倉庫回報容量下降已有比較證據，持續容量／費用趨勢、DO／新 root 清理及真實回退仍待驗證 |
-| 後續功能 | Q-06 Office XML 弱 XOR 誤加分已修正並通過本機對照，雲端新報告待驗收。接著補規則來源／授權，再擴充封存、PE／LNK／scripts、排隊體驗與效能。真實 CAPE 後排 |
+| 後續功能 | Q-06 Office XML 弱 XOR 修正已通過限定雲端驗收。接著補 Q-05 規則來源／授權，再擴充封存、PE／LNK／scripts、排隊體驗與效能。真實 CAPE 後排 |
 
-11/23 收到原自動更新來源與啟用心跳的只讀核對，查詢時無控制器或 lease。Q-06 已補上跨來源遷移工具及部署步驟，正式切換與新 DOCX 報告待驗收。[Q-06 部署手冊](deploy-q06-office-xor.md)
+11/23 已核對固定 DOCX 的完成報告。三個 XML 子檔各由 4 分降至 0 分，原始網址及位置保留，內嵌 PDF 成功提取並完成適用掃描。使用者從私人取證檔比對出 1 筆對應 execution，完整映像參照與 Q-06 候選吻合。本子項完成限定雲端驗收，新來源啟用後心跳仍按 P0-12 核對。 [驗收摘要](milestones/2026-11-23-office-xor-cloud-acceptance.json) · [部署手冊](deploy-q06-office-xor.md)
 
 本批新增 **P0-20**，補上[提交與公開防護](publication-security.md)：私人檔案守門、本機秘密掃描與每次 push／PR 的安全 CI，見[本機交付紀錄](milestones/2026-11-12-publication-protection.json)。
 本機 hook 需各開發 checkout 安裝；GitHub 內建 Push Protection 與 main 強制檢查仍需 owner 確認，未因交付 workflow 就宣稱已強制阻擋推送。
@@ -214,7 +214,7 @@ Durable Object（DO）像工作登記簿，另存工作、票證與派送狀態�
 | Q-03 | 完成 | 已量測的網址／Java API／正常 OOXML 風險誤報調整；context、原始 IOC 與風險偵測分開 | 規則 `1.1.0`、評分 `msrs-v1.1`；一般觀察保留證據而不單獨加分，其他誤報見 Q-06 |
 | Q-04 | 完成 | 兩批品質變更的 worker／Pages 部署與三份正式 demo 報告核對 | 使用者部署輸出與報告證據；這三個新工作的到期清理、帳單不是此項結論 |
 | Q-05 | 進行中 | YARA 來源、分類、逐檔雜湊、版本及限制已有 manifest | 規則授權仍為 `NOASSERTION`；擴充前補齊可確認的授權、來源及更新／停用政策 |
-| Q-06 | 進行中 | **更多格式品質與雜訊改善**：PDF 名稱／弱 Base64 批次本機 40／40＋PDF v2 12／12，三份雲端報告 0／29／84 分已核對。11/21 排除 XOR 零金鑰，正常 Office 的三個 XML 子檔在本機對照中各由 4 分降至 0，保留原始網址與有效 XOR 證據 | Office 修正待以新雲端報告確認。其他格式及真實來源樣本仍待擴充。新工作保留期另列 P0-18。[本機品質紀錄](static-quality.md) · [既有 PDF／Base64 雲端驗收](milestones/2026-10-19-base64-cloud-acceptance.json) |
+| Q-06 | 進行中 | PDF 名稱／弱 Base64 批次本機 40／40＋PDF v2 12／12，三份雲端報告 0／29／84 分已核對。Office XOR 子項於 11/23 通過限定雲端驗收，正常 Office 的三個 XML 子檔各由 4 分降至 0，原始網址保留 | 其他格式及真實來源樣本仍待擴充。新工作保留期另列 P0-18。 [本機品質紀錄](static-quality.md) · [Office XOR 雲端驗收](milestones/2026-11-23-office-xor-cloud-acceptance.json) · [PDF／Base64 雲端驗收](milestones/2026-10-19-base64-cloud-acceptance.json) |
 | Q-07 | 待辦 | 更大 corpus 的時間／記憶體與資料回退比較 | 固定輸入、工具／規則版本與執行條件，核對 coverage、證據及性能變化 |
 | Q-08 | 完成（限定案例） | **解密子檔風險逐層回傳**：`msrs-v1.2` 保留本檔分數，已驗證高風險子孫作為有效風險下限 | 本機 v4／PDF v2 與回歸通過；[雲端人工驗收](milestones/2026-10-19-pdf-feedback-acceptance.json)的直接根／內層 PDF 子樹皆本檔 4、整體 84，外層 ZIP 顯示依使用者聲明；限所列案例 |
 

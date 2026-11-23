@@ -2,6 +2,8 @@
 
 Q-06 的應用程式版本是 `a3052ea1e65cc9a372d563d66e6eaaf41e32c4a4`。它讓正常 Office XML 保留原始網址證據，並移除零金鑰 XOR 造成的誤加分。正式發布需要協調 Cloud Run Job 的映像與自動病毒庫更新的核准來源。採用既有 Demo，從已登入原專案的 Cloud Shell 分段操作。[本機品質紀錄](static-quality.md) · [自動更新與手動部署](automatic-database-updates.md#核准來源與手動部署)
 
+**2026-11-23 已通過限定雲端驗收。** 固定 DOCX 的三個 XML 子檔各為 0 分，內嵌 PDF 已完成靜態掃描，且掃描所用的映像與本批候選吻合。 [驗收摘要](milestones/2026-11-23-office-xor-cloud-acceptance.json)
+
 ## 1. 準備本批作業目錄
 
 由發布訊息取得含遷移工具且通過 CI 的完整工具 commit。以下兩份 checkout 各自固定版本。應用程式 checkout 是候選映像的建置來源。作業目錄保存原 plan 路徑、各階段摘要與新 plan。
@@ -249,4 +251,4 @@ PY
 )
 ```
 
-若證據尚未讀到，等待日誌到齊再查。保存原始報告、status 的 `retention_expires_at`、候選 digest 與執行對應在私人作業目錄。本批驗收待取得正式新工作結果，後續的到期核對另列 P0-18。[唯讀證據查詢](cloud-demo-operations.md#3-保存-gcp-用量與成本證據)
+若證據尚未讀到，等待日誌到齊再查。保存原始報告、status 的 `retention_expires_at`、候選 digest 與執行對應在私人作業目錄。後續的到期核對另列 P0-18。 [唯讀證據查詢](cloud-demo-operations.md#3-保存-gcp-用量與成本證據)

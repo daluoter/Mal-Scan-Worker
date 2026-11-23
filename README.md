@@ -200,7 +200,7 @@ scripts/enable-sandbox.sh
 | ClamAV `1.4.3` | 該次雲端映像使用的防毒引擎版本 |
 | 資料庫 `28153`、`2026-10-14 06:24:15` | 該次資料庫序號與產生時間，不表示永遠是官方最新版 |
 
-雲端映像在**建置時**更新 ClamAV 簽章，每次掃描不下載病毒庫；目前有七天 freshness guard，超齡會讓防毒階段回報失敗。[自動更新工具](docs/automatic-database-updates.md)已交付，依資料庫年齡決定是否建置；雲端安裝、啟用及實際排程驗收仍未完成。Compose 則以獨立 ClamAV 服務運作，預設啟用其更新器。擴充 YARA 規則時也需處理授權、來源、版本、誤報與效能，而不只是增加規則數量。
+雲端映像在**建置時**更新 ClamAV 簽章，每次掃描不下載病毒庫；目前有七天 freshness guard，超齡會讓防毒階段回報失敗。[自動更新工具](docs/automatic-database-updates.md)依資料庫年齡決定是否建置，已取得一次排程更新及告警的限定雲端驗收。Compose 則以獨立 ClamAV 服務運作，預設啟用其更新器。擴充 YARA 規則時也需處理授權、來源、版本、誤報與效能，而不只是增加規則數量。
 
 目前來源中的規則集為 `1.1.0`，評分政策為 `msrs-v1.2`。已驗證高風險子檔成為祖先有效風險的下限，本檔分數與直接證據另行保存；不把高風險直接視為已確認惡意。一般網址的 `network_iocs` 命中保留為零風險權重的 context，原始 URL／domain／IP 也保留證據但不單獨加分；JSP 規則需要附近同時出現 request 輸入與程序執行字串。這是縮小已知誤報的啟發式調整，沒有 URL 信譽或 Java 資料流分析。規則授權仍如實標記 `NOASSERTION`，不是授權許可。
 
@@ -216,4 +216,6 @@ scripts/enable-sandbox.sh
 
 本機已驗證 backend／worker／frontend 測試、真 PostgreSQL 預算與 attempt、真 ZIP／7z 不同密碼恢復、完整容器／S3 checkpoint，以及 Worker 與 Python dispatcher 的 HTTP 串接。測試數量、命令與證據邊界見[驗證紀錄](docs/v2-validation.md)；它們不取代 live provider 或實際帳單驗收。
 
-Q-06 的 PDF／Base64 弱候選批次已完成本機與三案雲端 smoke 核對；F-02 Office 密碼本機交付完成，F-10 已完成三個宣告 DOCX／ZIP 案例的限定雲端驗收，F-03 PDF 附件／Office 嵌入物件已完成程式／本機驗證，F-11 三個限定雲端 smoke 完成。目前先完成 P0-12 [自動簽章病毒庫更新](docs/automatic-database-updates.md)的雲端安裝、排程與通知驗收，結合 P0-07／P0-14 的映像保留與成本控制，再接續 Q-06 品質對照與可量測的效能改善。P0-19 本筆安全通知已定位為非憑證測試資料誤報，平台單筆結案另追蹤。DO 清理、長期成本、真實雲端回退及自動簽章病毒庫更新持續列為獨立待辦；真實 CAPE 驗收待可用基礎設施。每批都更新[專案進度清單](docs/project-status.md)，各階段排序見[路線圖](docs/roadmap.md)。
+F-10 的三個 DOCX／ZIP 密碼案例與 F-11 的三個文件附件案例已完成限定雲端驗收。Q-06 的 PDF／Base64 和 Office XOR 修正也已通過限定雲端驗收。下一個功能是 Q-05 的 YARA 規則來源與授權，後續再擴充封存格式、PE／LNK／scripts、效能與介面。 [Office XOR 驗收摘要](docs/milestones/2026-11-23-office-xor-cloud-acceptance.json) · [路線圖](docs/roadmap.md)
+
+DO 清理、長期成本、真實雲端回退、自動更新的剩餘驗收，以及 P0-19 安全通知的平台結案均持續追蹤。真實 CAPE 驗收待可用基礎設施。 [專案進度清單](docs/project-status.md)

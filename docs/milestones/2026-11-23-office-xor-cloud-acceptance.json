@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "observed_date_taipei": "2026-11-23",
+  "checklist_id": "Q-06",
+  "checklist_status": "in_progress",
+  "scope": "Cloud acceptance of the Office XML identity-XOR fix for one fixed DOCX sample",
+  "sample_profile": "office-embedded-pdf",
+  "application_commit": "a3052ea1e65cc9a372d563d66e6eaaf41e32c4a4",
+  "evidence_source": "User-provided complete report and read-only execution-image comparison summary",
+  "report": {
+    "fixed_sample_sha256_matched": true,
+    "job_status": "done",
+    "report_complete": true,
+    "static_analysis_status": "complete",
+    "batch_analysis_status": "complete",
+    "artifact_count": 8,
+    "extracted_count": 7,
+    "extracted_bytes": 2226,
+    "root_score": 0,
+    "xml_scores": {
+      "[Content_Types].xml": {"previous": 4, "current": 0},
+      "_rels/.rels": {"previous": 4, "current": 0},
+      "word/_rels/document.xml.rels": {"previous": 4, "current": 0}
+    },
+    "xml_xor_evidence_present": false,
+    "raw_xml_url_offsets_preserved": true,
+    "pdf_attachment_path": "word/embeddings/attachment.pdf",
+    "pdf_attachment_static_analysis_complete": true
+  },
+  "execution_image_comparison": {
+    "linked_executions": 1,
+    "matching_executions": 1,
+    "all_execution_images_match_candidate": true
+  },
+  "office_xor_cloud_acceptance_complete": true,
+  "evidence_limits": [
+    "Execution comparison comes from the operator's saved Cloud Shell evidence and migration plan",
+    "New-source scheduler heartbeat, job retention, billing and actual rollback have separate acceptance criteria",
+    "Other file types and real-world quality samples remain in scope for Q-06"
+  ],
+  "next_feature_priority": "Q-05 YARA rule provenance and licensing"
+}

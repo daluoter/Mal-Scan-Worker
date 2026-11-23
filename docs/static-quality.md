@@ -1,12 +1,12 @@
 # 靜態分析品質基準
 
-更新日期：2026-11-21（Asia/Taipei）。目標是讓偵測結果、分析範圍與子檔案證據可以重現及核對。
+更新日期：2026-11-23（Asia/Taipei）。目標是讓偵測結果、分析範圍與子檔案證據可以重現及核對。
 
 Q-06 本批修正 `office-embedded-pdf` 的三個 XML 子檔各加 4 分的問題。啟發式選出的 XOR 金鑰 `0x00` 會逐位元組保留原文，原本卻因 XML 命名空間含網址而被列為解碼證據。解碼器現在只嘗試非零金鑰。
 以原始 DOCX 的固定子檔重跑去混淆、IOC 與報告評分，`[Content_Types].xml`、`_rels/.rels`、`word/_rels/document.xml.rels` 皆移除多出的 XOR 分數，原始網址及其來源仍可查閱。真正以非零金鑰編碼的網址仍可還原，並保留來源、金鑰及既有 4 分。純文字對照也保留完整網址，移除了先前由零金鑰重複列出的網址網域。
 四個新增回歸案例通過。Worker 全套測試為 1,383 通過、4 跳過，其中 3 項需另行啟用 PostgreSQL，1 項需安裝 `7z`。Ruff、Black 與 worker mypy 檢查通過。
 
-雲端驗收使用同一份 `office-embedded-pdf` 樣本重新掃描。確認三個子檔無 XOR 加分、原始網址仍可查閱，且 PDF 附件成功提取及掃描。部署流程會一起切換新 Worker 版本與自動病毒庫更新的核准來源。[Q-06 部署與驗收](deploy-q06-office-xor.md)
+11/23 已用同一份 `office-embedded-pdf` 固定樣本完成限定雲端驗收。三個 XML 子檔各為 0 分，原始網址與位置保留。PDF 附件成功提取、ClamAV／YARA 與格式分析均完成。使用者提供的比對摘要顯示，該掃描唯一一筆關聯 execution 使用的完整映像參照與 Q-06 候選一致。 [驗收摘要](milestones/2026-11-23-office-xor-cloud-acceptance.json) · [部署手冊](deploy-q06-office-xor.md)
 
 F-03 PDF 附件／Office 嵌入檔案的 `document-embedded-v1.json` 固定套件已完成 12／12 原生驗收。
 這批核對實際提取 bytes、SHA-256、來源與完整子檔掃描，包含 PDF 壓縮附件、aliases／同名來源、
