@@ -3,11 +3,12 @@
 import hashlib
 import json
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
 import yara
-from malscan_worker.rule_provenance import RuleBundleError, load_rule_bundle
+from malscan_worker.rule_provenance import RuleBundleError, load_rule_bundle, main
 from malscan_worker.runtime.engine_controls import EICAR
 from malscan_worker.stages import yara_scan
 from malscan_worker.stages.base import StageContext
@@ -50,6 +51,95 @@ def context(path):
         original_filename=path.name,
         file_path=path,
     )
+
+
+def write_selection(directory, *names):
+    path = directory / "disabled-files.json"
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "disabled_files": [{"file": name, "reason": "operator test"} for name in names],
+            }
+        )
+    )
+    return path
+
+
+def test_file_selection_controls_native_inventory_and_digest(rules_copy, monkeypatch, capsys):
+    original = load_rule_bundle(rules_copy)
+    assert [match.rule for match in original.rules.match(data=b"https://example.org/")] == [
+        "network_iocs"
+    ]
+    policy = write_selection(rules_copy, "network.yar")
+    bundle = load_rule_bundle(rules_copy)
+    assert bundle.rules.match(data=b"https://example.org/") == []
+    assert [match.rule for match in bundle.rules.match(data=EICAR)] == ["eicar"]
+    assert bundle.rules_sha256 != original.rules_sha256
+    assert bundle.provenance["status"] == "verified"
+    assert bundle.provenance["file_count"] == 4
+    assert bundle.provenance["rule_count"] == 12
+    assert bundle.provenance["disabled_files"] == ["network.yar"]
+    assert bundle.provenance["selection_sha256"] == hashlib.sha256(policy.read_bytes()).hexdigest()
+    assert "operator test" not in json.dumps(bundle.provenance)
+    assert bundle.match_provenance("network", "network_iocs")["status"] == "unverified"
+    assert bundle.match_provenance("eicar", "eicar")["ruleset_sha256"] == bundle.rules_sha256
+
+    monkeypatch.setattr(sys, "argv", ["rule_provenance", str(rules_copy)])
+    assert main() == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["ruleset_sha256"] == bundle.rules_sha256
+    assert result["disabled_files"] == ["network.yar"]
+
+
+@pytest.mark.asyncio
+async def test_all_excluded_rules_report_an_explicit_skip(rules_copy, stage, monkeypatch, capsys):
+    write_selection(rules_copy, *(rule_path.name for rule_path in rules_copy.glob("*.yar")))
+    sample = rules_copy.parent / "sample"
+    sample.write_bytes(EICAR)
+    result = await stage(rules_copy).execute(context(sample))
+    provenance = result.findings["rule_provenance"]
+    assert result.status == "skipped"
+    assert result.rules_version is None
+    assert result.findings["reason"] == "All configured YARA rule files are disabled"
+    assert provenance["reason"] == "all_rule_files_disabled"
+    assert len(provenance["disabled_files"]) == 5
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", ["rule_provenance", str(rules_copy)])
+    assert main() == 1
+    assert json.loads(capsys.readouterr().out)["reason"] == "all_rule_files_disabled"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "policy",
+    [
+        "not JSON",
+        '{"schema_version": true, "disabled_files": []}',
+        '{"schema_version": 1, "disabled_files": [], "disabled_files": []}',
+        '{"schema_version": 1, "disabled_files": [{"file": "missing.yar", "reason": "x"}]}',
+        '{"schema_version": 1, "disabled_files": [{"file": "../eicar.yar", "reason": "x"}]}',
+        '{"schema_version": 1, "disabled_files": [{"file": "eicar.yar", "reason": " "}]}',
+        '{"schema_version": 1, "disabled_files": ['
+        '{"file": "eicar.yar", "reason": "x"}, {"file": "eicar.yar", "reason": "y"}]}',
+    ],
+)
+async def test_invalid_selection_fails_stage_instead_of_reenabling_files(rules_copy, stage, policy):
+    (rules_copy / "disabled-files.json").write_text(policy)
+    sample = rules_copy.parent / "sample"
+    sample.write_bytes(EICAR)
+    result = await stage(rules_copy).execute(context(sample))
+    assert result.status == "failed"
+    assert result.findings["matches"] == []
+    assert result.findings["rule_provenance"]["reason"] == "invalid_rule_selection"
+
+
+def test_disabled_file_cannot_be_restored_by_yara_include(tmp_path):
+    (tmp_path / "disabled.yar").write_text("rule hidden { condition: true }")
+    (tmp_path / "active.yar").write_text('include "disabled.yar"\n')
+    write_selection(tmp_path, "disabled.yar")
+    with pytest.raises(yara.SyntaxError, match="include"):
+        load_rule_bundle(tmp_path)
 
 
 def test_bundled_manifest_native_rule_inventory_and_legacy_digest():

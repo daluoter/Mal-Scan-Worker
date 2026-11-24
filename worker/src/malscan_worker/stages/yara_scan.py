@@ -9,7 +9,7 @@ import structlog
 import yara
 
 from malscan_worker.config import get_settings
-from malscan_worker.rule_provenance import RuleBundle, load_rule_bundle
+from malscan_worker.rule_provenance import RuleBundle, RuleSelectionError, load_rule_bundle
 from malscan_worker.stages.base import Stage, StageContext, StageResult
 
 settings = get_settings()
@@ -47,6 +47,13 @@ def _load_yara_rules() -> yara.Rules | None:
                 "yara_rules_compiled_successfully",
                 provenance_status=_rule_bundle.provenance["status"],
             )
+    except RuleSelectionError as error:
+        _rules_load_error = str(error)
+        _compiled_rules = None
+        _rule_bundle = RuleBundle(
+            None, None, {"status": "unverified", "reason": "invalid_rule_selection"}
+        )
+        log.error("yara_rule_selection_invalid")
     except Exception as e:
         log.error("yara_rules_compile_failed", error=str(e))
         _compiled_rules = None
@@ -86,6 +93,12 @@ class YaraStage(Stage):
                 # No rules available - skip
                 ended_at = datetime.now(timezone.utc)
                 duration_ms = int((ended_at - started_at).total_seconds() * 1000)
+                provenance = _provenance()
+                skip_reason = (
+                    "All configured YARA rule files are disabled"
+                    if provenance.get("reason") == "all_rule_files_disabled"
+                    else "No YARA rules configured"
+                )
                 return StageResult(
                     stage_name=self.name,
                     status="failed" if _rules_load_error else "skipped",
@@ -94,8 +107,8 @@ class YaraStage(Stage):
                     duration_ms=duration_ms,
                     findings={
                         "matches": [],
-                        "reason": _rules_load_error or "No YARA rules configured",
-                        "rule_provenance": _provenance(),
+                        "reason": _rules_load_error or skip_reason,
+                        "rule_provenance": provenance,
                     },
                     artifacts=[],
                     error=_rules_load_error,

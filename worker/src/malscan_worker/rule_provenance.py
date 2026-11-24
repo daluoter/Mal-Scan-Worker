@@ -5,6 +5,7 @@ manifest. It does not authenticate an author, grant a license or measure accurac
 Custom rule directories remain usable without a manifest and are marked unverified.
 """
 
+import argparse
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -14,11 +15,16 @@ from typing import Any
 import yara
 
 MANIFEST_NAME = "manifest.json"
+SELECTION_NAME = "disabled-files.json"
 VERIFICATION_SCOPE = "local_file_hashes_and_native_rule_inventory"
 
 
 class RuleBundleError(ValueError):
     """A bundle cannot be loaded without dropping or ambiguously naming rules."""
+
+
+class RuleSelectionError(RuleBundleError):
+    """A configured rule exclusion cannot be applied as written."""
 
 
 @dataclass(frozen=True)
@@ -56,8 +62,53 @@ def _unverified(reason: str, **details: Any) -> dict[str, Any]:
     return {"status": "unverified", "reason": reason, **details}
 
 
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate selection key")
+    return result
+
+
+def _read_selection(directory: Path, available: set[str]) -> tuple[set[str], dict[str, Any]]:
+    path = directory / SELECTION_NAME
+    if not path.exists() and not path.is_symlink():
+        return set(), {}
+    try:
+        raw = path.read_bytes()
+        document = json.loads(raw, object_pairs_hook=_unique_keys)
+        if (
+            not isinstance(document, dict)
+            or document.keys() != {"schema_version", "disabled_files"}
+            or not isinstance(document["schema_version"], int)
+            or isinstance(document["schema_version"], bool)
+            or document["schema_version"] != 1
+            or not isinstance(document["disabled_files"], list)
+        ):
+            raise ValueError("file selection schema")
+        disabled: set[str] = set()
+        for entry in document["disabled_files"]:
+            if not isinstance(entry, dict) or entry.keys() != {"file", "reason"}:
+                raise ValueError("file selection entry")
+            name, reason = entry["file"], entry["reason"]
+            if (
+                not isinstance(name, str)
+                or name not in available
+                or name in disabled
+                or not isinstance(reason, str)
+                or not reason.strip()
+            ):
+                raise ValueError("file selection name or reason")
+            disabled.add(name)
+    except (OSError, ValueError) as error:
+        raise RuleSelectionError("Invalid YARA file selection policy") from error
+    return disabled, {
+        "disabled_files": sorted(disabled),
+        "selection_sha256": hashlib.sha256(raw).hexdigest(),
+    }
+
+
 def _verify_manifest(
-    directory: Path, files: list[Path], contents: dict[str, bytes]
+    directory: Path, active_files: list[Path], contents: dict[str, bytes]
 ) -> tuple[dict[str, Any], dict[tuple[str, str], dict[str, Any]]]:
     """Verify metadata against the same file inventory used for compilation."""
     manifest_path = directory / MANIFEST_NAME
@@ -88,11 +139,11 @@ def _verify_manifest(
         if set(indexed) != set(contents):
             return _unverified("file_inventory_mismatch"), {}
         metadata: dict[tuple[str, str], dict[str, Any]] = {}
-        for rule_file in files:
+        hashes = {name: hashlib.sha256(raw).hexdigest() for name, raw in contents.items()}
+        if any(record.get("sha256") != hashes[name] for name, record in indexed.items()):
+            return _unverified("file_hash_mismatch"), {}
+        for rule_file in active_files:
             record = indexed[rule_file.name]
-            actual_hash = hashlib.sha256(contents[rule_file.name]).hexdigest()
-            if record.get("sha256") != actual_hash:
-                return _unverified("file_hash_mismatch"), {}
             if record.get("namespace") != rule_file.stem:
                 return _unverified("namespace_mismatch"), {}
             rule_records = record.get("rules")
@@ -113,7 +164,7 @@ def _verify_manifest(
                 names.add(name)
                 metadata[(rule_file.stem, name)] = {
                     "file": rule_file.name,
-                    "file_sha256": actual_hash,
+                    "file_sha256": hashes[rule_file.name],
                     "category": entry["category"],
                     "limitations": limitations,
                 }
@@ -131,7 +182,7 @@ def _verify_manifest(
                 "manifest_sha256": hashlib.sha256(raw).hexdigest(),
                 "source": manifest["source"],
                 "license": manifest["license"],
-                "file_count": len(files),
+                "file_count": len(active_files),
                 "rule_count": len(metadata),
             },
             metadata,
@@ -143,7 +194,7 @@ def _verify_manifest(
 
 
 def load_rule_bundle(directory: Path) -> RuleBundle:
-    """Compile every top-level .yar/.yara file and expose checked local provenance.
+    """Compile selected top-level rules and expose checked local provenance.
 
     Missing/empty directories or zero native rules return ``rules=None``. Syntax errors and
     namespace collisions raise; callers must report these as failed analysis.
@@ -153,25 +204,55 @@ def load_rule_bundle(directory: Path) -> RuleBundle:
     if not directory.is_dir():
         return RuleBundle(None, None, _unverified("rules_directory_missing"))
     files = sorted([*directory.glob("*.yar"), *directory.glob("*.yara")])
+    disabled, selection = _read_selection(directory, {rule_file.name for rule_file in files})
     if not files:
-        return RuleBundle(None, None, _unverified("rules_missing"))
-    namespaces = [rule_file.stem for rule_file in files]
+        return RuleBundle(None, None, _unverified("rules_missing", **selection))
+    active_files = [rule_file for rule_file in files if rule_file.name not in disabled]
+    if not active_files:
+        return RuleBundle(None, None, _unverified("all_rule_files_disabled", **selection))
+    namespaces = [rule_file.stem for rule_file in active_files]
     if len(namespaces) != len(set(namespaces)):
         raise RuleBundleError("YARA rule namespace collision between .yar/.yara files")
     contents = {rule_file.name: rule_file.read_bytes() for rule_file in files}
     digest = hashlib.sha256()
-    for rule_file in files:
+    for rule_file in active_files:
         digest.update(rule_file.name.encode())
         digest.update(b"\0")
         digest.update(contents[rule_file.name])
-    rules = yara.compile(filepaths={rule_file.stem: str(rule_file) for rule_file in files})
+    # When exclusions apply, an include must not bring an excluded file back.
+    rules = yara.compile(
+        filepaths={rule_file.stem: str(rule_file) for rule_file in active_files},
+        includes=not disabled,
+    )
     # Native YARA accepts comment-only and import-only sources. Successful
     # compilation without an actual rule is unavailable coverage, not a clean scan.
     if not list(rules):
-        return RuleBundle(None, None, _unverified("rules_missing"))
-    provenance, metadata = _verify_manifest(directory, files, contents)
+        return RuleBundle(None, None, _unverified("rules_missing", **selection))
+    provenance, metadata = _verify_manifest(directory, active_files, contents)
     # Files are normally immutable image/configuration input. If an operator
     # changes them during loading, fail rather than attaching a stale digest.
     if any(rule_file.read_bytes() != contents[rule_file.name] for rule_file in files):
         raise RuleBundleError("YARA rule files changed during loading")
-    return RuleBundle(rules, digest.hexdigest(), provenance, metadata)
+    return RuleBundle(rules, digest.hexdigest(), {**provenance, **selection}, metadata)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Check the local YARA rule inventory and selection."
+    )
+    parser.add_argument("directory", type=Path)
+    args = parser.parse_args()
+    try:
+        bundle = load_rule_bundle(args.directory)
+    except RuleSelectionError:
+        print(json.dumps(_unverified("invalid_rule_selection")))
+        return 1
+    except (OSError, RuleBundleError, yara.Error):
+        print(json.dumps(_unverified("rule_bundle_load_failed")))
+        return 1
+    print(json.dumps({**bundle.provenance, "ruleset_sha256": bundle.rules_sha256}, indent=2))
+    return 0 if bundle.rules is not None and bundle.provenance["status"] == "verified" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -78,6 +78,7 @@ class YaraHit(BaseModel):
     author: str = ""
     tags: list[str]
     strings: list[str]
+    provenance: dict[str, Any] | None = None
 
 
 class Hashes(BaseModel):
@@ -238,6 +239,7 @@ class AnalysisResults(BaseModel):
 
     av_result: AvResult
     yara_hits: list[YaraHit]
+    yara_rule_provenance: dict[str, Any] | None = None
     iocs: Iocs
     sandbox: SandboxResult
     format_analysis: dict[str, Any] | None = None

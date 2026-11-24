@@ -1,6 +1,6 @@
 # 靜態分析品質基準
 
-更新日期：2026-11-23（Asia/Taipei）。目標是讓偵測結果、分析範圍與子檔案證據可以重現及核對。
+更新日期：2026-11-24（Asia/Taipei）。目標是讓偵測結果、分析範圍與子檔案證據可以重現及核對。
 
 Q-06 本批修正 `office-embedded-pdf` 的三個 XML 子檔各加 4 分的問題。啟發式選出的 XOR 金鑰 `0x00` 會逐位元組保留原文，原本卻因 XML 命名空間含網址而被列為解碼證據。解碼器現在只嘗試非零金鑰。
 以原始 DOCX 的固定子檔重跑去混淆、IOC 與報告評分，`[Content_Types].xml`、`_rels/.rels`、`word/_rels/document.xml.rels` 皆移除多出的 XOR 分數，原始網址及其來源仍可查閱。真正以非零金鑰編碼的網址仍可還原，並保留來源、金鑰及既有 4 分。純文字對照也保留完整網址，移除了先前由零金鑰重複列出的網址網域。
@@ -265,16 +265,30 @@ Portable runner 仍逐 occurrence 執行分析；自架版可能略過同一次�
 
 ## 工具與規則內容
 
+11/24 用原生 YARA 4.5.4 比較 Q-05 改動前後的 36 個固定樣本，規則命中與命中字串識別碼一致。這次對照涵蓋預設 YARA 規則。
+
+Q-05 本批補上 [YARA 規則維護手冊](yara-rule-maintenance.md)：Git 來源脈絡、原生規則包審查、
+選用的逐檔停用政策及版本化發布／回退流程。預設仍為 5 檔／15 條、`1.1.0`，內容摘要不變，沒有新增外部規則。
+現行 worker 檔案加入於 `874bd482afe1cc779afe63f00a1005e6eb19ac23`；更早 `e1d5849` 的 Kubernetes ConfigMap
+已有三個規則識別名稱。這是 repository 歷史，不能證明最初創作或授權，Q-05 權利人確認仍進行中。
+
 YARA 的引擎版本、規則集版本、規則內容 SHA-256 分開記錄。
 [`worker/rules/manifest.json`](../worker/rules/manifest.json) 記錄目前 5 個檔案、15 條規則的
 來源 commit、逐檔雜湊、規則分類及限制。`verified` 的範圍僅是本機檔案與原生解析出的
 規則清單一致，不是作者身份簽章或準確率保證。
 
 目前規則集版本為 `1.1.0`。repository 未提供可確認的規則授權，清單如實標為 `NOASSERTION`，不是授權許可。
-外部規則來源、授權及更新／停用政策仍需在擴充規則前確認。
+外部規則仍須取得適用範圍明確的來源與授權證據後才加入；更新／停用依上述維護流程審查。
 自訂規則目錄沒有 manifest 時仍會掃描，並明確顯示 unverified；規則語法錯誤或命名空間衝突則失敗。
 EICAR 規則標為 test，`network_iocs` 為 context，其餘現有規則為 heuristic，
-不將「高嚴重度」直接等同已確認惡意。
+不將「高嚴重度」直接等同已確認惡意。正式映像的發布控制要求 EICAR 規則有效且命中，不因停用政策而略過。
+
+規則目錄可提供 `disabled-files.json`：只接受已存在的頂層檔名、每檔唯一及有效原因；格式錯誤使階段失敗。
+非空停用政策下禁止 `include`，避免被停用內容重新載入；全部停用使階段 skipped／coverage 未完成，不能當成無命中完整掃描。
+報告以 `disabled_files` 保留檔名、`selection_sha256` 保留政策摘要，原因文字不帶入報告；規則內容摘要識別實際活躍 bytes。
+使用已安裝 worker 依賴的 Python 執行 `-m malscan_worker.rule_provenance /path/to/rules`，可核對 manifest、
+原生清單、活躍數量與可見授權。未核對或活躍規則為零時退出碼為 1；授權未知與 manifest 已核對是分開的結論。
+本批沒有遠端下載或 hot reload，重新發布／啟動後才載入新包；舊 Kubernetes ConfigMap 與 worker 規則包分開核對。
 
 ClamAV 報告另外提供 `engine_version`、`database_version` 與 `database_timestamp`，
 保留舊 `tool_version` 以相容既有報告。病毒庫所載時間不是線上更新檢查，也不保證當下最新。

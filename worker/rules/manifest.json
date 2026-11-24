@@ -5,7 +5,7 @@
   "verification_scope": "Local file hashes and native rule inventory only; this unsigned manifest does not authenticate authorship, grant license permission or establish detection accuracy.",
   "source": {
     "type": "repository-maintained",
-    "repository": "https://github.com/daluoter/MalScanWorker",
+    "repository": "https://github.com/daluoter/Mal-Scan-Worker",
     "introduced_commit": "874bd482afe1cc779afe63f00a1005e6eb19ac23",
     "declared_author": "MalScan (rule meta.author)",
     "authorship_status": "self_declared_not_independently_verified",

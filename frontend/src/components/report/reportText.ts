@@ -146,6 +146,8 @@ const labelMap: Record<string, string> = {
 }
 
 const directTextMap: Record<string, string> = {
+    'All configured YARA rule files are disabled': '本次設定已停用所有規則檔案',
+    'Invalid YARA file selection policy': 'YARA 規則檔案選擇設定無效',
     invalid_archive_password: '檔案密碼格式無效，請使用 1 至 256 個字元且不含空字元。',
     archive_not_waiting: '此檔案目前未等待密碼，請重新取得工作狀態。',
     password_attempt_limit: '已達密碼嘗試上限，無法再次提交密碼。',

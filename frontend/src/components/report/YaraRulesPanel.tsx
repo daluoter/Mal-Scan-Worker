@@ -5,7 +5,7 @@ interface YaraRulesPanelProps {
     hits?: YaraHit[]
     coverage?: StageCoverage
     completed?: boolean
-    provenance?: YaraRuleProvenance
+    provenance?: YaraRuleProvenance | null
 }
 
 const provenanceReasons: Record<string, string> = {
@@ -18,13 +18,16 @@ const provenanceReasons: Record<string, string> = {
     rules_not_loaded: '尚未載入規則',
     rules_directory_missing: '找不到規則目錄',
     rules_missing: '沒有規則檔案',
+    all_rule_files_disabled: '本次設定已停用所有規則檔案',
+    invalid_rule_selection: '規則選擇設定無效',
 }
 
-function ProvenanceDetails({ provenance, rulesHash }: { provenance?: YaraRuleProvenance; rulesHash?: string | null }) {
+function ProvenanceDetails({ provenance, rulesHash }: { provenance?: YaraRuleProvenance | null; rulesHash?: string | null }) {
     const verified = provenance?.status === 'verified'
     const source = verified ? provenance.source : undefined
     const license = verified ? provenance.license : undefined
     const hash = provenance?.ruleset_sha256 || rulesHash
+    const disabledFiles = provenance?.disabled_files ?? []
 
     return (
         <div className="mb-4 rounded-lg border border-white/10 bg-slate-900/50 p-3 text-sm text-slate-300">
@@ -37,6 +40,8 @@ function ProvenanceDetails({ provenance, rulesHash }: { provenance?: YaraRulePro
             <dl className="mt-2 grid gap-2 md:grid-cols-2">
                 {verified && provenance.ruleset_id && <div><dt className="text-slate-400">規則集／版本</dt><dd className="font-mono break-all">{provenance.ruleset_id} / {provenance.ruleset_version || '未提供'}</dd></div>}
                 {hash && <div className="md:col-span-2"><dt className="text-slate-400">{/^[a-f0-9]{64}$/i.test(hash) ? '規則內容 SHA-256' : '原報告規則版本'}</dt><dd className="font-mono text-xs break-all">{hash}</dd></div>}
+                {disabledFiles.length > 0 && <div className="md:col-span-2"><dt className="text-slate-400">本次停用的規則檔案</dt><dd className="font-mono text-xs break-all">{disabledFiles.join('、')}</dd></div>}
+                {provenance?.selection_sha256 && <div className="md:col-span-2"><dt className="text-slate-400">規則選擇策略 SHA-256</dt><dd className="font-mono text-xs break-all">{provenance.selection_sha256}</dd></div>}
                 {verified && typeof provenance.rule_count === 'number' && <div><dt className="text-slate-400">規則數</dt><dd>{provenance.rule_count} 條 / {provenance.file_count ?? '未知'} 個檔案</dd></div>}
                 {source?.repository && <div className="md:col-span-2"><dt className="text-slate-400">清單記錄的來源</dt><dd className="font-mono text-xs break-all">{source.repository}</dd>{source.introduced_commit && <dd className="mt-1 font-mono text-xs break-all">引入版本 {source.introduced_commit}</dd>}</div>}
                 {source?.declared_author && <div><dt className="text-slate-400">自述作者（未獨立驗證）</dt><dd>{source.declared_author}</dd></div>}

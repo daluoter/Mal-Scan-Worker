@@ -235,7 +235,39 @@ test('YARA engine, content digest and unverified legacy provenance stay separate
     assert.match(html, /未驗證/)
     assert.match(html, /未提供規則來源清單/)
     assert.match(html, /未命中本次配置的規則/)
+    assert.doesNotMatch(html, /本次停用的規則檔案|規則選擇策略 SHA-256/)
     assert.doesNotMatch(html, /確認安全|已確認惡意/)
+})
+
+test('YARA selection metadata remains visible for verified and all-disabled unverified reports', () => {
+    for (const status of ['verified', 'unverified']) {
+        const html = render(YaraRulesPanel, { hits: [], completed: status === 'verified',
+            coverage: { stage: 'yara', status: status === 'verified' ? 'ok' : 'skipped',
+                reason: status === 'unverified' ? 'All configured YARA rule files are disabled' : undefined },
+            provenance: { status, reason: status === 'unverified' ? 'all_rule_files_disabled' : undefined,
+                disabled_files: ['network.yar', 'long-custom-rule-file.yar'], selection_sha256: 'c'.repeat(64) },
+        })
+        assert.match(html, /本次停用的規則檔案/)
+        assert.match(html, /network\.yar、long-custom-rule-file\.yar/)
+        assert.match(html, /規則選擇策略 SHA-256/)
+        assert.match(html, new RegExp('c'.repeat(64)))
+        if (status === 'unverified') {
+            assert.match(html, /規則來源資料：未驗證/)
+            assert.match(html, /本次設定已停用所有規則檔案/)
+            assert.match(html, /尚未完成有效規則比對：本次設定已停用所有規則檔案/)
+            assert.doesNotMatch(html, /已比對，未命中|All configured YARA rule files are disabled/)
+        }
+    }
+})
+
+test('YARA malformed selection policy localizes the actual runtime failure reason', () => {
+    const html = render(YaraRulesPanel, {
+        coverage: { stage: 'yara', status: 'failed', reason: 'Invalid YARA file selection policy' },
+        provenance: { status: 'unverified', reason: 'invalid_rule_selection' },
+    })
+    assert.match(html, /比對狀態：失敗/)
+    assert.match(html, /尚未完成有效規則比對：YARA 規則檔案選擇設定無效/)
+    assert.doesNotMatch(html, /已比對，未命中|Invalid YARA file selection policy/)
 })
 
 test('verified local YARA inventory never becomes an authorship, licensing or malware claim', () => {

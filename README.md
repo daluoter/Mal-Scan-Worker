@@ -8,6 +8,8 @@
 
 ## 目前里程碑
 
+**2026-11-24：Q-05 補上 YARA 規則維護流程。** 加入本機原生清單審查命令與可追溯的逐檔停用政策，說明 Git 來源、更新、測試及版本回退；預設仍為 5 檔／15 條、規則集 `1.1.0`，未新增外部規則或改變預設命中。Git 歷史不代替授權，`NOASSERTION` 維持，Q-05 等待權利人確認。這是本批程式與文件範圍，未宣稱已部署至雲端。 [規則維護手冊](docs/yara-rule-maintenance.md) · [進度清單](docs/project-status.md)
+
 **2026-11-20：3 個保存的 GCS 建置來源均通過到期後缺席驗證。** 滿七天後的精確 generation 查詢皆回傳 `404`，設定與私人基準核對一致。接續核對 11/14 清理前後的逐日儲存 SKU。 [本次驗收](docs/milestones/2026-11-20-build-source-expiry-acceptance.json) · [費用觀察](docs/automatic-update-storage-observation.md#3-容量與費用觀察)
 
 **2026-11-16：同一倉庫的後續回報容量已下降。** 使用者提供精確 repository 篩選的只讀 metadata，與先前私人盤點比較通過，見[容量觀察](docs/milestones/2026-11-16-registry-capacity-observation.json)。這是回報容量下降的限定證據，尚未受控歸因至單一清理批次，也未驗證帳單節省。接著比較 11/14 清理前後的逐日儲存 SKU；原始容量與財務資料保持私有。
@@ -202,7 +204,7 @@ scripts/enable-sandbox.sh
 
 雲端映像在**建置時**更新 ClamAV 簽章，每次掃描不下載病毒庫；目前有七天 freshness guard，超齡會讓防毒階段回報失敗。[自動更新工具](docs/automatic-database-updates.md)依資料庫年齡決定是否建置，已取得一次排程更新及告警的限定雲端驗收。Compose 則以獨立 ClamAV 服務運作，預設啟用其更新器。擴充 YARA 規則時也需處理授權、來源、版本、誤報與效能，而不只是增加規則數量。
 
-目前來源中的規則集為 `1.1.0`，評分政策為 `msrs-v1.2`。已驗證高風險子檔成為祖先有效風險的下限，本檔分數與直接證據另行保存；不把高風險直接視為已確認惡意。一般網址的 `network_iocs` 命中保留為零風險權重的 context，原始 URL／domain／IP 也保留證據但不單獨加分；JSP 規則需要附近同時出現 request 輸入與程序執行字串。這是縮小已知誤報的啟發式調整，沒有 URL 信譽或 Java 資料流分析。規則授權仍如實標記 `NOASSERTION`，不是授權許可。
+目前來源中的規則集為 `1.1.0`，評分政策為 `msrs-v1.2`。已驗證高風險子檔成為祖先有效風險的下限，本檔分數與直接證據另行保存；不把高風險直接視為已確認惡意。一般網址的 `network_iocs` 命中保留為零風險權重的 context，原始 URL／domain／IP 也保留證據但不單獨加分；JSP 規則需要附近同時出現 request 輸入與程序執行字串。這是縮小已知誤報的啟發式調整，沒有 URL 信譽或 Java 資料流分析。規則授權仍如實標記 `NOASSERTION`，不是授權許可。來源審查、可選逐檔停用、本機核對命令及版本化更新見 [YARA 規則維護](docs/yara-rule-maintenance.md)；本機 `verified` 只核對檔案與原生清單，不認證作者或授權。
 
 ## 開發、驗證與後續工作
 
@@ -216,6 +218,6 @@ scripts/enable-sandbox.sh
 
 本機已驗證 backend／worker／frontend 測試、真 PostgreSQL 預算與 attempt、真 ZIP／7z 不同密碼恢復、完整容器／S3 checkpoint，以及 Worker 與 Python dispatcher 的 HTTP 串接。測試數量、命令與證據邊界見[驗證紀錄](docs/v2-validation.md)；它們不取代 live provider 或實際帳單驗收。
 
-F-10 的三個 DOCX／ZIP 密碼案例與 F-11 的三個文件附件案例已完成限定雲端驗收。Q-06 的 PDF／Base64 和 Office XOR 修正也已通過限定雲端驗收。下一個功能是 Q-05 的 YARA 規則來源與授權，後續再擴充封存格式、PE／LNK／scripts、效能與介面。 [Office XOR 驗收摘要](docs/milestones/2026-11-23-office-xor-cloud-acceptance.json) · [路線圖](docs/roadmap.md)
+F-10 的三個 DOCX／ZIP 密碼案例與 F-11 的三個文件附件案例已完成限定雲端驗收。Q-06 的 PDF／Base64 和 Office XOR 修正也已通過限定雲端驗收。Q-05 的來源脈絡、審查與停用工具已補上，權利人與授權確認仍進行中；後續再擴充封存格式、PE／LNK／scripts、效能與介面。 [Office XOR 驗收摘要](docs/milestones/2026-11-23-office-xor-cloud-acceptance.json) · [路線圖](docs/roadmap.md)
 
 DO 清理、長期成本、真實雲端回退、自動更新的剩餘驗收，以及 P0-19 安全通知的平台結案均持續追蹤。真實 CAPE 驗收待可用基礎設施。 [專案進度清單](docs/project-status.md)

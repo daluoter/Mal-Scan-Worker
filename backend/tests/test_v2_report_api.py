@@ -154,6 +154,78 @@ def test_dynamic_pending_does_not_hide_completed_static_report(client, mock_db_s
     assert data["results"]["sandbox"]["status"] == "deferred"
 
 
+@pytest.mark.parametrize("has_provenance", [False, True])
+def test_report_preserves_yara_selection_and_hit_provenance_without_password_values(
+    client, mock_db_session, has_provenance
+):
+    """Exercise the public HTTP response model, including legacy stored reports."""
+    job = job_record(file_record("documentation.txt", "a"), "done")
+    job.result = report(job)
+    hit = {
+        "rule": "network_iocs",
+        "namespace": "network",
+        "classification": "informational",
+        "severity": "info",
+        "tags": [],
+        "strings": ["$https"],
+    }
+    job.result["results"]["yara_hits"] = [hit]
+    if has_provenance:
+        bundle = {
+            "status": "verified",
+            "verification_scope": "local_file_hashes_and_native_rule_inventory",
+            "ruleset_id": "malscan-bundled-basic",
+            "ruleset_version": "1.1.0",
+            "manifest_sha256": "b" * 64,
+            "selection_sha256": "c" * 64,
+            "disabled_files": ["crypto_miners.yar"],
+            "file_count": 4,
+            "rule_count": 12,
+            "source": {
+                "type": "repository-maintained",
+                "archive_password": "private-source-value",
+            },
+            "license": {"spdx_expression": "NOASSERTION", "permission_verified": False},
+        }
+        hit["provenance"] = {
+            "status": "verified",
+            "ruleset_version": "1.1.0",
+            "file": "network.yar",
+            "category": "context",
+            "limitations": "A URL observation does not establish malicious behavior.",
+            "password": "private-hit-value",
+        }
+        job.result["results"]["yara_rule_provenance"] = bundle
+    mock_db_session.execute.side_effect = [Result(job), Result(0), Result([])]
+
+    response = client.get(f"/api/v1/reports/{job.id}")
+
+    assert response.status_code == 200
+    results = response.json()["results"]
+    assert results["yara_hits"][0]["rule"] == "network_iocs"
+    if has_provenance:
+        bundle = results["yara_rule_provenance"]
+        preserved_hit = results["yara_hits"][0]["provenance"]
+        assert bundle["disabled_files"] == ["crypto_miners.yar"]
+        assert bundle["selection_sha256"] == "c" * 64
+        assert bundle["file_count"] == 4
+        assert bundle["rule_count"] == 12
+        assert bundle["license"]["spdx_expression"] == "NOASSERTION"
+        assert "archive_password" not in bundle["source"]
+        assert preserved_hit["category"] == "context"
+        assert preserved_hit["file"] == "network.yar"
+        assert "password" not in preserved_hit
+        assert "private-source-value" not in response.text
+        assert "private-hit-value" not in response.text
+        assert hit["provenance"]["password"] == "private-hit-value"
+        assert job.result["results"]["yara_rule_provenance"]["source"]["archive_password"] == (
+            "private-source-value"
+        )
+    else:
+        assert results["yara_rule_provenance"] is None
+        assert results["yara_hits"][0]["provenance"] is None
+
+
 def test_artifact_states_and_coverage_come_from_each_linked_job(client, mock_db_session):
     root = job_record(file_record("outer.zip", "a"), "done")
     child = job_record(file_record("inner.zip", "b"), "password_required", root)

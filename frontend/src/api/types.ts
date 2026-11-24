@@ -63,7 +63,7 @@ export interface YaraHit {
     author: string
     tags: string[]
     strings: string[]
-    provenance?: YaraRuleProvenance
+    provenance?: YaraRuleProvenance | null
 }
 
 export interface YaraRuleProvenance {
@@ -74,6 +74,8 @@ export interface YaraRuleProvenance {
     ruleset_version?: string
     ruleset_sha256?: string | null
     manifest_sha256?: string
+    disabled_files?: string[]
+    selection_sha256?: string
     file_count?: number
     rule_count?: number
     source?: {
@@ -413,7 +415,7 @@ export interface Report {
     results: {
         av_result: AvResult
         yara_hits: YaraHit[]
-        yara_rule_provenance?: YaraRuleProvenance
+        yara_rule_provenance?: YaraRuleProvenance | null
         iocs: Iocs
         sandbox: {
             executed: boolean
