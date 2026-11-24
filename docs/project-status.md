@@ -213,7 +213,7 @@ Durable Object（DO）像工作登記簿，另存工作、票證與派送狀態�
 | Q-02 | 完成 | 第二批 32 案例／28 fixture，含 3 PE、9 Office／PDF、2 Java 新對照；32／32 原生案例通過 | [第二批紀錄](milestones/2026-10-17-static-quality.json)與[品質基準](static-quality.md)所列範圍 |
 | Q-03 | 完成 | 已量測的網址／Java API／正常 OOXML 風險誤報調整；context、原始 IOC 與風險偵測分開 | 規則 `1.1.0`、評分 `msrs-v1.1`；一般觀察保留證據而不單獨加分，其他誤報見 Q-06 |
 | Q-04 | 完成 | 兩批品質變更的 worker／Pages 部署與三份正式 demo 報告核對 | 使用者部署輸出與報告證據；這三個新工作的到期清理、帳單不是此項結論 |
-| Q-05 | 進行中 | **YARA 規則維護**已交付來源紀錄、原生清單核對命令、逐檔停用與可追溯政策摘要。11/24 維護者確認內建 5 檔／15 條均為專案自編，對外授權維持 `NOASSERTION` | 待正式 Demo 部署，並以新報告核對執行映像、預設規則數、規則內容摘要、來源及 `NOASSERTION`。 [規則維護手冊](yara-rule-maintenance.md) |
+| Q-05 | 進行中 | **YARA 規則維護**已交付來源紀錄、原生清單核對命令、逐檔停用與可追溯政策摘要。11/24 維護者確認內建 5 檔／15 條均為專案自編，對外授權維持 `NOASSERTION` | 待正式 Demo 部署，並以新報告核對執行映像、預設規則數、規則內容摘要、來源及 `NOASSERTION`。 [正式部署與驗收](deploy-q05-yara.md) · [規則維護手冊](yara-rule-maintenance.md) |
 | Q-06 | 進行中 | PDF 名稱／弱 Base64 批次本機 40／40＋PDF v2 12／12，三份雲端報告 0／29／84 分已核對。Office XOR 子項於 11/23 通過限定雲端驗收，正常 Office 的三個 XML 子檔各由 4 分降至 0，原始網址保留 | 其他格式及真實來源樣本仍待擴充。新工作保留期另列 P0-18。 [本機品質紀錄](static-quality.md) · [Office XOR 雲端驗收](milestones/2026-11-23-office-xor-cloud-acceptance.json) · [PDF／Base64 雲端驗收](milestones/2026-10-19-base64-cloud-acceptance.json) |
 | Q-07 | 待辦 | 更大 corpus 的時間／記憶體與資料回退比較 | 固定輸入、工具／規則版本與執行條件，核對 coverage、證據及性能變化 |
 | Q-08 | 完成（限定案例） | **解密子檔風險逐層回傳**：`msrs-v1.2` 保留本檔分數，已驗證高風險子孫作為有效風險下限 | 本機 v4／PDF v2 與回歸通過；[雲端人工驗收](milestones/2026-10-19-pdf-feedback-acceptance.json)的直接根／內層 PDF 子樹皆本檔 4、整體 84，外層 ZIP 顯示依使用者聲明；限所列案例 |
