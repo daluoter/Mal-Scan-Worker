@@ -8,14 +8,15 @@
     "repository": "https://github.com/daluoter/Mal-Scan-Worker",
     "introduced_commit": "874bd482afe1cc779afe63f00a1005e6eb19ac23",
     "declared_author": "MalScan (rule meta.author)",
-    "authorship_status": "self_declared_not_independently_verified",
-    "external_upstream_status": "not_documented_in_repository"
+    "authorship_status": "maintainer_confirmed_project_authored",
+    "authorship_confirmed_on": "2026-11-24",
+    "external_upstream_status": "no_third_party_rules_declared_by_maintainer"
   },
   "license": {
     "spdx_expression": "NOASSERTION",
     "status": "not_declared",
     "permission_verified": false,
-    "note": "No repository LICENSE or per-rule license declaration was present when this manifest was recorded. NOASSERTION is an unknown-license marker, not a license grant."
+    "note": "The project maintainer chose to retain NOASSERTION for the bundled rules. Permission to redistribute remains undeclared."
   },
   "files": [
     {

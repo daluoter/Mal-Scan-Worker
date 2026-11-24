@@ -270,14 +270,14 @@ Portable runner 仍逐 occurrence 執行分析；自架版可能略過同一次�
 Q-05 本批補上 [YARA 規則維護手冊](yara-rule-maintenance.md)：Git 來源脈絡、原生規則包審查、
 選用的逐檔停用政策及版本化發布／回退流程。預設仍為 5 檔／15 條、`1.1.0`，內容摘要不變，沒有新增外部規則。
 現行 worker 檔案加入於 `874bd482afe1cc779afe63f00a1005e6eb19ac23`；更早 `e1d5849` 的 Kubernetes ConfigMap
-已有三個規則識別名稱。這是 repository 歷史，不能證明最初創作或授權，Q-05 權利人確認仍進行中。
+已有三個規則識別名稱。11/24 維護者確認目前 15 條內建規則為專案自編，正式 Demo 驗收待進行。
 
 YARA 的引擎版本、規則集版本、規則內容 SHA-256 分開記錄。
 [`worker/rules/manifest.json`](../worker/rules/manifest.json) 記錄目前 5 個檔案、15 條規則的
 來源 commit、逐檔雜湊、規則分類及限制。`verified` 的範圍僅是本機檔案與原生解析出的
 規則清單一致，不是作者身份簽章或準確率保證。
 
-目前規則集版本為 `1.1.0`。repository 未提供可確認的規則授權，清單如實標為 `NOASSERTION`，不是授權許可。
+目前規則集版本為 `1.1.0`。維護者選擇維持 `NOASSERTION`，對外授權仍未聲明。
 外部規則仍須取得適用範圍明確的來源與授權證據後才加入；更新／停用依上述維護流程審查。
 自訂規則目錄沒有 manifest 時仍會掃描，並明確顯示 unverified；規則語法錯誤或命名空間衝突則失敗。
 EICAR 規則標為 test，`network_iocs` 為 context，其餘現有規則為 heuristic，

@@ -1,6 +1,6 @@
 # YARA 規則來源、審查、停用與更新
 
-2026-11-24（Asia/Taipei）。Q-05 提供來源紀錄、逐檔停用清單與本機核對命令。預設規則集為 `1.1.0`，共 5 個檔案、15 條規則。權利人及適用授權尚待確認。 [內建規則](../worker/rules)
+2026-11-24（Asia/Taipei）。Q-05 提供來源紀錄、逐檔停用清單與本機核對命令。維護者確認預設規則集 `1.1.0` 的 5 個檔案、15 條規則均為專案自編，並選擇維持 `NOASSERTION`。正式 Demo 部署與驗收仍待進行。 [內建規則](../worker/rules)
 
 ## 目前可核對的來源
 
@@ -8,10 +8,10 @@
 | --- | --- |
 | Git commit `874bd482afe1cc779afe63f00a1005e6eb19ac23` | 5 個 worker 規則檔加入儲存庫的版本 |
 | 較早的 `e1d5849` | Kubernetes ConfigMap 已使用 `suspicious_api_calls`、`persistence_registry`、`network_iocs` 三個名稱 |
-| `meta.author` | 規則內自述的作者是 MalScan |
-| manifest 的 `license` | `NOASSERTION`、`permission_verified=false`，表示適用授權未確定 |
+| 2026-11-24 維護者確認 | 現有 15 條內建規則為專案自編，規則內的 `meta.author` 為 MalScan |
+| manifest 的 `license` | 維護者選擇維持 `NOASSERTION`、`permission_verified=false`，對外授權仍未聲明 |
 
-由權利人提供來源及適用授權的證據後，才能更新授權宣告。掃描報告的 `verified` 僅涵蓋本機檔案雜湊與原生 YARA 解析的啟用規則清單。 [規則清單](../worker/rules/manifest.json)
+內建規則的來源欄位保留維護者確認紀錄。掃描報告的 `verified` 僅涵蓋本機檔案雜湊與原生 YARA 解析的啟用規則清單。 [規則清單](../worker/rules/manifest.json)
 
 ## 在本機核對規則包
 

@@ -8,7 +8,7 @@
 
 ## 目前里程碑
 
-**2026-11-24：Q-05 補上 YARA 規則維護流程。** 加入本機原生清單審查命令與可追溯的逐檔停用政策，說明 Git 來源、更新、測試及版本回退；預設仍為 5 檔／15 條、規則集 `1.1.0`，未新增外部規則或改變預設命中。Git 歷史不代替授權，`NOASSERTION` 維持，Q-05 等待權利人確認。這是本批程式與文件範圍，未宣稱已部署至雲端。 [規則維護手冊](docs/yara-rule-maintenance.md) · [進度清單](docs/project-status.md)
+**2026-11-24 Q-05 補上 YARA 規則維護流程。** 已提供本機清單核對、逐檔停用、版本化更新及回退流程。維護者確認內建 5 檔／15 條均為專案自編，對外授權維持 `NOASSERTION`。正式 Demo 部署與驗收待進行。 [規則維護手冊](docs/yara-rule-maintenance.md) · [進度清單](docs/project-status.md)
 
 **2026-11-20：3 個保存的 GCS 建置來源均通過到期後缺席驗證。** 滿七天後的精確 generation 查詢皆回傳 `404`，設定與私人基準核對一致。接續核對 11/14 清理前後的逐日儲存 SKU。 [本次驗收](docs/milestones/2026-11-20-build-source-expiry-acceptance.json) · [費用觀察](docs/automatic-update-storage-observation.md#3-容量與費用觀察)
 
@@ -218,6 +218,6 @@ scripts/enable-sandbox.sh
 
 本機已驗證 backend／worker／frontend 測試、真 PostgreSQL 預算與 attempt、真 ZIP／7z 不同密碼恢復、完整容器／S3 checkpoint，以及 Worker 與 Python dispatcher 的 HTTP 串接。測試數量、命令與證據邊界見[驗證紀錄](docs/v2-validation.md)；它們不取代 live provider 或實際帳單驗收。
 
-F-10 的三個 DOCX／ZIP 密碼案例與 F-11 的三個文件附件案例已完成限定雲端驗收。Q-06 的 PDF／Base64 和 Office XOR 修正也已通過限定雲端驗收。Q-05 的來源脈絡、審查與停用工具已補上，權利人與授權確認仍進行中；後續再擴充封存格式、PE／LNK／scripts、效能與介面。 [Office XOR 驗收摘要](docs/milestones/2026-11-23-office-xor-cloud-acceptance.json) · [路線圖](docs/roadmap.md)
+F-10 的三個 DOCX／ZIP 密碼案例與 F-11 的三個文件附件案例已完成限定雲端驗收。Q-06 的 PDF／Base64 和 Office XOR 修正也已通過限定雲端驗收。Q-05 接續正式 Demo 驗收，後續功能為封存格式、PE／LNK／scripts、效能與介面。 [Office XOR 驗收摘要](docs/milestones/2026-11-23-office-xor-cloud-acceptance.json) · [路線圖](docs/roadmap.md)
 
 DO 清理、長期成本、真實雲端回退、自動更新的剩餘驗收，以及 P0-19 安全通知的平台結案均持續追蹤。真實 CAPE 驗收待可用基礎設施。 [專案進度清單](docs/project-status.md)

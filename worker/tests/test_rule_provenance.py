@@ -154,7 +154,7 @@ def test_bundled_manifest_native_rule_inventory_and_legacy_digest():
     assert bundle.provenance["license"]["spdx_expression"] == "NOASSERTION"
     assert bundle.provenance["license"]["permission_verified"] is False
     assert bundle.provenance["source"]["authorship_status"] == (
-        "self_declared_not_independently_verified"
+        "maintainer_confirmed_project_authored"
     )
     assert bundle.rules.match(data=b"A short ordinary sentence without indicators.\n") == []
     hits = bundle.rules.match(data=EICAR)
