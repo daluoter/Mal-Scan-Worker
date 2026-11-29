@@ -4,7 +4,7 @@
 
 ## 1. 確認 Q-06 已恢復排程
 
-在有原專案權限的 Cloud Shell 讀取目前的日常 plan 與來源。此步為唯讀。
+首次從 Q-06 升級時，在 Cloud Shell 讀取目前的日常 plan 與來源。此步為唯讀。變數名稱中的 `OLD` 代表升級前使用的路徑，實際讀到的版本會隨第 4 節更新。
 
 ```bash
 (
@@ -16,7 +16,10 @@
 )
 ```
 
-確認 `source_commit` 為 Q-06 的 `a3052ea1e65cc9a372d563d66e6eaaf41e32c4a4`，`scheduler_state=ENABLED`，且 `registered_source_matches`、`automatic_updates_enabled`、`activation_heartbeat_verified` 均為 `true`。`controller_in_flight` 和 `controller_lease_present` 都應為 `false`。若指標仍指舊版或 Q-06 心跳尚未驗證，先沿原 plan 完成第 4 節。正在更新時等它收尾，再查同一段 `status`。 [Q-06 恢復排程](deploy-q06-office-xor.md#4-驗證新來源後恢復排程)
+依輸出辨認接續位置。
+
+- **已升級到 Q-05**。日常路徑讀出 `e974966b251b53c8d8963ac434e2064c5e5dd121`、`scheduler_state=ENABLED`，且 `registered_source_matches`、`automatic_updates_enabled`、`activation_heartbeat_verified` 均為 `true`，表示第 4 節已完成。直接到第 5 節核對 Pages。已確認 Q-05 正在 production 提供服務時，接第 6 節驗收。 [第 5 節](#5-發布既有-pages) · [第 6 節](#6-上傳一份良性文字檔驗收)
+- **首次從 Q-06 開始**。預期來源為 `a3052ea1e65cc9a372d563d66e6eaaf41e32c4a4`、排程已啟用、上述三項均為 `true`，且 `controller_in_flight` 和 `controller_lease_present` 均為 `false`。符合時接第 2 節。若已開始遷移，沿用本批作業紀錄接續第 4 節。若 Q-06 尚待啟用，沿用 Q-06 的 plan 核對心跳。 [Q-06 恢復排程](deploy-q06-office-xor.md#4-驗證新來源後恢復排程)
 
 ## 2. 準備固定來源及前端
 
@@ -234,7 +237,7 @@ PY
 
 ## 5. 發布既有 Pages
 
-使用第 2 節由同一 commit 建置的 `dist`。在 Pages 專案確認新版本為部署成功的 `production`、分支 `main`、來源 `e974966`，並已成為目前正式版本。保留新舊兩筆 Pages deployment ID 供核對，從正式網域開啟頁面。
+在 Cloudflare 的 `Workers & Pages → malscan-v2-demo → Deployments` 核對目前提供服務的 Production 部署。若已是分支 `main` 的 `e974966`，記下 deployment ID 後接第 6 節。其餘情況執行下面整段。它會使用第 2 節的前端，若 Cloud Shell 已回收暫存目錄，就從保存的 Q-05 commit 在新的 `/tmp` 目錄重建。舊版和新版的 Pages 清單保存在本批私人目錄。
 
 ```bash
 (
@@ -243,18 +246,45 @@ PY
   Q05_ROOT=$(cat "$HOME/malscan-v2-q05-release-path.txt")
   Q05_SOURCE="$Q05_ROOT/source"
   Q05_COMMIT=$(cat "$Q05_ROOT/source-commit")
+  test "$Q05_COMMIT" = e974966b251b53c8d8963ac434e2064c5e5dd121
+  if [ -s "$Q05_ROOT/pages-source-path" ]; then
+    Q05_SOURCE=$(cat "$Q05_ROOT/pages-source-path")
+  fi
+  if [ ! -x "$Q05_SOURCE/deployment/cloudflare/node_modules/.bin/wrangler" ] ||
+     { [ ! -e "$Q05_ROOT/pages-submit-intent" ] && [ ! -s "$Q05_SOURCE/frontend/dist/index.html" ]; }; then
+    work=$(mktemp -d /tmp/malscan-q05.XXXXXXXX)
+    export npm_config_cache="$work/npm-cache"
+    Q05_SOURCE="$work/source"
+    git clone --quiet --no-local --no-checkout "$Q05_ROOT/source" "$Q05_SOURCE"
+    git -C "$Q05_SOURCE" checkout --quiet --detach "$Q05_COMMIT"
+    (cd "$Q05_SOURCE/deployment/cloudflare" && npm ci --no-audit --no-fund)
+    if [ ! -e "$Q05_ROOT/pages-submit-intent" ]; then
+      cd "$Q05_SOURCE/frontend"
+      npm ci --no-audit --no-fund
+      VITE_BASE_PATH=/ VITE_API_DEPLOYMENT=cloud-demo \
+        VITE_API_BASE_URL=https://malscan-v2-demo-control.daluoter.workers.dev npm run build
+    fi
+    pointer=$(mktemp "$Q05_ROOT/pages-source.XXXXXXXX")
+    printf '%s\n' "$Q05_SOURCE" > "$pointer"
+    mv "$pointer" "$Q05_ROOT/pages-source-path"
+  fi
   test "$(git -C "$Q05_SOURCE" rev-parse HEAD)" = "$Q05_COMMIT"
-  test -s "$Q05_SOURCE/frontend/dist/index.html"
-  test -s "$Q05_ROOT/pages-before.json"
   cd "$Q05_SOURCE/frontend"
   Q05_WRANGLER=../deployment/cloudflare/node_modules/.bin/wrangler
+  list=("$Q05_WRANGLER" pages deployment list --project-name=malscan-v2-demo --environment=production --json)
   if [ ! -e "$Q05_ROOT/pages-submit-intent" ]; then
-    date -u +%Y-%m-%dT%H:%M:%SZ > "$Q05_ROOT/pages-submit-intent"
+    test -s dist/index.html
+    test -s "$Q05_ROOT/pages-before.json" || { echo '先依第 2 節保存目前的 Production 部署清單。'; exit 1; }
+    "${list[@]}" > /dev/null
+    (set -C; date -u +%Y-%m-%dT%H:%M:%SZ > "$Q05_ROOT/pages-submit-intent")
     "$Q05_WRANGLER" pages deploy dist --project-name=malscan-v2-demo --branch=main \
       --commit-hash="$Q05_COMMIT" --commit-dirty=false
   fi
-  "$Q05_WRANGLER" pages deployment list --project-name=malscan-v2-demo \
-    --environment=production --json > "$Q05_ROOT/pages-after.json"
+  after=$(mktemp "$Q05_ROOT/pages-after.XXXXXXXX")
+  "${list[@]}" > "$after"
+  jq --arg sha "${Q05_COMMIT:0:7}" \
+    '[.[] | select(.Branch == "main" and .Source == $sha) | {Id, Environment, Branch, Source, Status}]' "$after"
+  mv "$after" "$Q05_ROOT/pages-after.json"
 )
 ```
 
