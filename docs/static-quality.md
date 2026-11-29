@@ -270,7 +270,7 @@ Portable runner 仍逐 occurrence 執行分析；自架版可能略過同一次�
 Q-05 本批補上 [YARA 規則維護手冊](yara-rule-maintenance.md)：Git 來源脈絡、原生規則包審查、
 選用的逐檔停用政策及版本化發布／回退流程。預設仍為 5 檔／15 條、`1.1.0`，內容摘要不變，沒有新增外部規則。
 現行 worker 檔案加入於 `874bd482afe1cc779afe63f00a1005e6eb19ac23`；更早 `e1d5849` 的 Kubernetes ConfigMap
-已有三個規則識別名稱。11/24 維護者確認目前 15 條內建規則為專案自編，正式 Demo 驗收待進行。
+已有三個規則識別名稱。11/24 維護者確認目前 15 條內建規則為專案自編。11/29 正式 Demo 使用預設規則包掃描良性 URL 樣本，保留原始 URL 和一筆 `network_iocs` 資訊觀察，根檔 0 分。 [雲端驗收紀錄](milestones/2026-11-29-q05-yara-cloud-acceptance.json)
 
 YARA 的引擎版本、規則集版本、規則內容 SHA-256 分開記錄。
 [`worker/rules/manifest.json`](../worker/rules/manifest.json) 記錄目前 5 個檔案、15 條規則的

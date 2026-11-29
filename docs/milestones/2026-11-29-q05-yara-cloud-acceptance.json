@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "observed_date_taipei": "2026-11-29",
+  "checklist_id": "Q-05",
+  "checklist_status": "completed",
+  "scope": "Production demo acceptance of bundled YARA rule provenance with the default rule selection",
+  "sample_profile": "benign-url",
+  "application_commit": "e974966b251b53c8d8963ac434e2064c5e5dd121",
+  "evidence_source": "Operator-provided scan report, Pages production listing and screenshot, updater status and read-only execution-image comparison",
+  "report": {
+    "fixed_sample_sha256_matched": true,
+    "sample_bytes": 42,
+    "job_status": "done",
+    "report_complete": true,
+    "static_analysis_status": "complete",
+    "batch_analysis_status": "complete",
+    "yara_stage_status": "ok",
+    "clamav_stage_status": "ok",
+    "root_verdict": "clean",
+    "root_score": 0,
+    "expected_raw_url_preserved": true,
+    "yara_hit_count": 1,
+    "yara_hit": {
+      "rule": "network_iocs",
+      "file": "network.yar",
+      "category": "context",
+      "classification": "informational",
+      "risk_contribution": 0
+    }
+  },
+  "rule_provenance": {
+    "yara_engine_version": "4.5.4",
+    "ruleset_id": "malscan-bundled-basic",
+    "ruleset_version": "1.1.0",
+    "file_count": 5,
+    "rule_count": 15,
+    "ruleset_sha256": "52cc7df2f9732941bce0f079bb70b36f01f04008b0a458398ef3ee58679a7dcc",
+    "manifest_sha256": "46ca26385a4896611ab53f6ea3f0285da102b38ad43c80d246e9d6de5438d407",
+    "status": "verified",
+    "verification_scope": "local_file_hashes_and_native_rule_inventory",
+    "authorship_status": "maintainer_confirmed_project_authored",
+    "external_upstream_status": "no_third_party_rules_declared_by_maintainer",
+    "license": {
+      "spdx_expression": "NOASSERTION",
+      "status": "not_declared",
+      "permission_verified": false
+    }
+  },
+  "deployment": {
+    "pages_production_branch": "main",
+    "pages_reported_source": "e974966",
+    "pages_displayed_rule_source_license_and_informational_hit": true,
+    "updater_registered_source_matches": true,
+    "scheduler_state": "ENABLED",
+    "activation_heartbeat_verified": true
+  },
+  "execution_image_comparison": {
+    "linked_executions": 1,
+    "matching_executions": 1,
+    "all_execution_images_match_candidate": true
+  }
+}

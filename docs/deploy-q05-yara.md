@@ -2,6 +2,8 @@
 
 本輪從 Cloud Shell 更新既有 Cloud Run Job 映像、自動病毒庫更新的核准來源及 Cloudflare Pages。控制 Worker、dispatcher、IAM 和 R2 沿用現有部署。發布來源固定為 `e974966b251b53c8d8963ac434e2064c5e5dd121`，已通過 GitHub CI。流程包含候選映像建置及控制器健康探測，正式驗收僅使用一次新的良性文字檔上傳。 [規則維護手冊](yara-rule-maintenance.md)
 
+2026-11-29 已完成預設規則包的正式 Demo 驗收。該次上傳對應到一次 Cloud Run 執行，映像與候選版本相符。正式 Pages 顯示規則來源與授權聲明，並將 `network_iocs` 列為不計入風險的資訊觀察。 [驗收紀錄](milestones/2026-11-29-q05-yara-cloud-acceptance.json)
+
 ## 1. 確認 Q-06 已恢復排程
 
 首次從 Q-06 升級時，在 Cloud Shell 讀取目前的日常 plan 與來源。此步為唯讀。變數名稱中的 `OLD` 代表升級前使用的路徑，實際讀到的版本會隨第 4 節更新。
