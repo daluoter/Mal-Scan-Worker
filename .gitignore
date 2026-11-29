@@ -120,4 +120,6 @@ malscan-v2-*-path.txt
 billing-exports/
 migration.json
 migration-progress.json
+retired-db-*.json
+malscan-v2-q05.*/
 malscan-v2-q06.*/

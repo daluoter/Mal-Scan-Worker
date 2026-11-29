@@ -169,6 +169,131 @@ def check_daily(candidate, previous):
     )
 
 
+def verify_stale_campaign(old, snapshot, release, build_id):
+    active = snapshot.get("active") or {}
+    files = active.get("files", {})
+    require(active.get("release") == release and set(files) == auto.FILES, "wrong_active_campaign")
+    saved = files["state.json"]
+    current = snapshot["current"]
+    baseline = maintenance.job_configuration(files["job-before.json"])
+    require(
+        saved.get("release") == release
+        and saved.get("build_id") == build_id
+        and saved.get("phase") == "build_verified"
+        and saved.get("build_status") == "SUCCESS"
+        and saved.get("cloud_run_executed") is False
+        and all(saved.get(key) == snapshot[key] for key in ("project", "region", "job"))
+        and saved.get("source_sha256") == old.plan["source_sha256"]
+        and saved.get("controls_module_sha256")
+        == current["files"]["state.json"]["controls_module_sha256"]
+        and saved.get("previous_image") == current["image"]
+        and saved.get("baseline_fingerprint") == maintenance.fingerprint(baseline)
+        and maintenance.configurations_equal(baseline, current["configuration"]),
+        "retirement_candidate_or_baseline_differs",
+    )
+    image = maintenance.immutable_image(saved["candidate_image"])
+    require(
+        {"release": release, "digest": image} in snapshot["owned"],
+        "retirement_candidate_ownership_unverified",
+    )
+    controls = files["engine-controls.json"]
+    require(saved.get("candidate_controls") == controls, "retirement_controls_differ")
+    daily = auto._daily(controls, saved["controls_module_sha256"])
+    failure = snapshot.get("last_failure") or {}
+    require(failure.get("code") == "candidate_database_not_fresh_enough", "wrong_failure_code")
+    failed_at = auto.timestamp(failure["at"]).timestamp()
+    require(
+        any(
+            attempt["release"] == release
+            and auto.timestamp(attempt["started_at"]).timestamp() <= failed_at
+            for attempt in snapshot["attempts"]
+        )
+        and failed_at <= time.time()
+        and failed_at - daily["created_at_epoch"] > auto.POLICY["max_candidate_age_seconds"],
+        "candidate_not_stale_at_failure",
+    )
+    expected = {
+        "id": build_id,
+        "status": "SUCCESS",
+        "substitutions": {"_RELEASE": release},
+        "results": {
+            "images": [{"name": maintenance.IMAGE + ":" + release, "digest": image.split("@")[1]}]
+        },
+    }
+    build = old.get(BUILD_URL + "/" + build_id)
+    require(
+        setup.subset(expected, files["build.json"])
+        and setup.subset({**expected, "serviceAccount": auto.BUILDER_ACCOUNT}, build)
+        and auto.timestamp(build["finishTime"]).timestamp() <= failed_at,
+        "retirement_provider_build_differs",
+    )
+
+
+def retire_stale(old, release, build_id, *, apply=False):
+    """Archive one unpromoted, stale automatic candidate and preserve its retention record."""
+    require(re.fullmatch(maintenance.RELEASE_PATTERN, release), "exact_release_required")
+    require(setup.Provisioner._build_id(build_id), "exact_build_id_required")
+    require(old.journal["phase"] == "installed_paused", "pause_original_setup_plan_first")
+    require(
+        setup.subset(old.scheduler_document(), paused_scheduler(old)), "paused_scheduler_differs"
+    )
+    check_policy_pause(old)
+    controllers_finished(old)
+    absent_lease(old)
+    (
+        state,
+        generation,
+    ) = old._approved_state()  # Includes Ready Job and exact approved configuration.
+    require(
+        state["enabled"] is False
+        and (state.get("cleanup") is None or state["cleanup"].get("phase") == "completed")
+        and setup.integer(generation)
+        and generation > 0,
+        "retirement_requires_paused_reconciled_cleanup",
+    )
+    result = {
+        "scope": "stale_automatic_candidate_retirement",
+        "release": release,
+        "build_id": build_id,
+        "cloud_run_executed": False,
+    }
+    archive = old.directory / ("retired-" + release + ".json")
+    receipt = {"plan_sha256": setup.digest(old.plan), "generation": generation, "state": state}
+    if archive.exists():
+        previous = maintenance.read_private(archive)
+        # A lost CAS response is recoverable by exact readback, without another write.
+        if previous != receipt:
+            before = previous["state"]
+            require(
+                previous["plan_sha256"] == receipt["plan_sha256"]
+                and previous["generation"] < generation
+                and before["active"]["release"] == release
+                and before["active"]["files"]["state.json"]["build_id"] == build_id
+                and state == {**before, "active": None},
+                "retirement_checkpoint_changed",
+            )
+            return {**result, "phase": "already_retired"}
+
+    verify_stale_campaign(old, state, release, build_id)
+    if not apply:
+        return {**result, "phase": "eligible"}
+    if not archive.exists():
+        maintenance.write_private(archive, receipt, exclusive=True)
+    require(
+        setup.subset(old.scheduler_document(), paused_scheduler(old)), "paused_scheduler_differs"
+    )
+    controllers_finished(old)
+    absent_lease(old)
+    require(old._approved_state() == (state, generation), "retirement_checkpoint_changed")
+    desired = {**state, "active": None}
+    written = old.store.put_json("state.json", desired, generation)
+    require(
+        old.store.load_json("state.json") == (desired, written),
+        "retirement_readback_unverified",
+    )
+    return {**result, "phase": "retired"}
+
+
 def prepare(old, candidate, repository, expected_commit, output):
     require(
         not output.resolve().is_relative_to(repository), "migration_output_inside_release_checkout"
@@ -524,12 +649,23 @@ def main():
     for name in ("old-plan-dir", "maintenance-state-dir", "repository", "output"):
         stage.add_argument("--" + name, type=Path, required=True)
     stage.add_argument("--expected-commit", required=True)
+    retire = sub.add_parser("retire-stale", help="Check a stale automatic candidate before cutover")
+    retire.add_argument("--old-plan-dir", type=Path, required=True)
+    retire.add_argument("--release", required=True)
+    retire.add_argument("--build-id", required=True)
+    retire.add_argument(
+        "--apply", action="store_true", help="Archive and retire the checked candidate"
+    )
     for name in ("apply", "status", "activate"):
         sub.add_parser(name).add_argument("--migration-dir", type=Path, required=True)
     args = parser.parse_args()
     os.umask(0o077)
     try:
-        if args.command == "prepare":
+        if args.command == "retire-stale":
+            old = setup.Provisioner(private_directory(args.old_plan_dir))
+            with maintenance.operation_lock(old.directory):
+                result = retire_stale(old, args.release, args.build_id, apply=args.apply)
+        elif args.command == "prepare":
             require(re.fullmatch(r"[0-9a-f]{40}", args.expected_commit), "exact_commit_required")
             old = setup.Provisioner(private_directory(args.old_plan_dir))
             repository = args.repository.resolve()

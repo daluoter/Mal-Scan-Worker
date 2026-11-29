@@ -77,7 +77,12 @@ def private_rule(path: str, mode: str) -> str | None:
     if any(
         part in PRIVATE_DIRECTORIES
         or part.startswith(
-            ("malscan-v2-auto-plan.", "malscan-v2-legacy-cleanup.", "malscan-v2-q06.")
+            (
+                "malscan-v2-auto-plan.",
+                "malscan-v2-legacy-cleanup.",
+                "malscan-v2-q05.",
+                "malscan-v2-q06.",
+            )
         )
         for part in parts[:-1]
     ):
@@ -90,7 +95,11 @@ def private_rule(path: str, mode: str) -> str | None:
         return "private_environment_file"
     if name == ".dev.vars" or name.startswith(".dev.vars."):
         return "private_environment_file"
-    if name in PRIVATE_FILES or re.fullmatch(r"malscan-v2-.+-path\.txt", name):
+    if (
+        name in PRIVATE_FILES
+        or re.fullmatch(r"malscan-v2-.+-path\.txt", name)
+        or (name.startswith("retired-db-") and name.endswith(".json"))
+    ):
         return "private_operator_state"
     if name in CREDENTIAL_FILES or name.endswith((".pem", ".key", ".p12", ".pfx", ".jks")):
         return "credential_file"

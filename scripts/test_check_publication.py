@@ -162,6 +162,24 @@ class PublicationGuardTests(unittest.TestCase):
             self.stage(name, PRIVATE)
         self.assertEqual(self.guard(expect=1)["blocked_files"], 3)
 
+    def test_candidate_retirement_receipts_and_q05_directories_are_private(self):
+        self.write(".gitignore", (SCRIPT.parents[1] / ".gitignore").read_text())
+        names = (
+            "copied/retired-db-" + PRIVATE + ".json",
+            "backup/malscan-v2-q05.private/nested/summary.json",
+        )
+        for name in names:
+            self.assertEqual(self.git("check-ignore", "--", name).decode().strip(), name)
+            self.stage(name, PRIVATE)
+        for mode in ("--staged", "--tracked"):
+            self.assertEqual(
+                self.guard(mode, expect=1)["rules"],
+                [
+                    {"rule": "private_operator_directory", "count": 1},
+                    {"rule": "private_operator_state", "count": 1},
+                ],
+            )
+
     def test_unicode_newline_and_tab_paths_never_reach_output(self):
         self.stage("中文\n目錄\t/malscan-report-" + PRIVATE + ".json", PRIVATE)
         report = self.guard(expect=1)

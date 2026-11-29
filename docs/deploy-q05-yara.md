@@ -70,7 +70,7 @@
 
 ## 3. 暫停排程並建置候選
 
-安排短維護時段。以下先暫停新排程及維護告警。看到 `phase=installed_paused`、`scheduler_state=PAUSED`、`registered_source_matches=true`，以及 `automatic_updates_enabled=false`、`controller_in_flight=false`、`controller_lease_present=false` 再建置。若控制器仍在收尾，將指令中的 `pause` 改成 `status` 重查。
+安排短維護時段。以下先暫停新排程及維護告警。看到 `phase=installed_paused`、`scheduler_state=PAUSED`、`registered_source_matches=true`，以及 `automatic_updates_enabled=false`、`controller_in_flight=false`、`controller_lease_present=false` 再建置。若控制器仍在收尾，將指令中的 `pause` 改成 `status` 重查。若舊自動候選已因病毒庫過期被拒，依第 4 節處理後再查。
 
 ```bash
 (
@@ -127,6 +127,27 @@ PY
 看到 `build_verified`、`build_status=SUCCESS`、`candidate_controls.success=true` 再切換。`WORKING` 或 `QUEUED` 時重查 `status`。若提交中斷，先確認原 Build ID 或原提交意圖，沿用現有 state。若 `status` 證實仍為 `prepared` 且無已送出或待核對的提交意圖，可以使用同一份 `--state-dir` 執行 `submit`。如有拒絕或未知結果，保存摘要供診斷。 [維護手冊](cloud-demo-operations.md)
 
 ## 4. 切換候選與核准來源，恢復排程
+
+若排程已暫停，舊自動更新仍停在 `build_verified`，且控制器對該候選回報 `candidate_database_not_fresh_enough`，先結束這筆舊更新。從舊自動更新檢查點核對 `active.release` 與 `active.files["state.json"].build_id`。保留第 2 節固定的 Q-05 發布來源，另外使用含 `retire-stale` 的工具 checkout，在同一個 Cloud Shell 預覽。
+
+```bash
+Q05_ROOT=$(cat "$HOME/malscan-v2-q05-release-path.txt")
+old_plan=$(cat "$Q05_ROOT/old-plan-path")
+read -r -p '獨立工具 checkout 的絕對路徑：' tools
+read -r -p '舊自動候選的 release：' release
+read -r -p '舊自動候選的映像建置 ID：' build_id
+python3 "$tools/deployment/cloud-run/migrate-auto-source.py" retire-stale \
+  --old-plan-dir "$old_plan" --release "$release" --build-id "$build_id"
+```
+
+預覽回報 `eligible` 後，用相同識別值加上 `--apply` 執行。
+
+```bash
+python3 "$tools/deployment/cloud-run/migrate-auto-source.py" retire-stale \
+  --old-plan-dir "$old_plan" --release "$release" --build-id "$build_id" --apply
+```
+
+看到 `retired` 或 `already_retired` 後，在舊 plan 保留 `retired-<release>.json`。若第 3 節人工建置的 Q-05 候選仍在病毒庫有效期內，且建置時記錄的正式 Job 映像和設定仍與現況相符，沿用該檢查點，接續下方遷移。
 
 ```bash
 (
