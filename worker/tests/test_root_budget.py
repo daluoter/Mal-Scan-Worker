@@ -11,9 +11,11 @@ import uuid
 import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from malscan_worker.budget import BudgetExceeded, BudgetLimits, InMemoryRootBudget
+from malscan_worker.extractors import process as extractor_process
 from malscan_worker.extractors.base import ExtractionLimits
 from malscan_worker.extractors.process import extract_bounded
 from malscan_worker.extractors.sevenz_handler import SevenZipHandler
@@ -142,59 +144,55 @@ class HangingHandler:
         # A decoder helper in the parser's process group also needs to stop.
         code = """import pathlib, sys, time
 p = pathlib.Path(sys.argv[1])
-while True:
+end = time.monotonic() + 30
+while time.monotonic() < end:
     with p.open("ab") as handle:
         handle.write(b"x")
     time.sleep(.01)
 """
-        subprocess.Popen([sys.executable, "-c", code, str(output / "helper-heartbeat")])
-        while True:
+        subprocess.Popen([sys.executable, "-I", "-S", "-c", code, str(output / "helper-heartbeat")])
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
             with (output / "parser-heartbeat").open("ab") as handle:
                 handle.write(b"x")
             time.sleep(0.01)
 
 
 @pytest.mark.asyncio
-async def test_deadline_stops_parser_and_its_helper_process(tmp_path):
+@pytest.mark.parametrize("stop", ["deadline", "cancel"])
+async def test_parser_and_helper_stop_after_active_extraction(tmp_path, monkeypatch, stop):
     output = tmp_path / "out"
     output.mkdir()
-    started = time.monotonic()
-    with pytest.raises(BudgetExceeded, match="extraction_deadline"):
-        await extract_bounded(
-            HangingHandler(),
-            tmp_path / "unused",
-            output,
-            ExtractionLimits(timeout_seconds=0.15),
-            None,
-            None,
-            "hanging-job",
-        )
-    assert time.monotonic() - started < 1
-    sizes = {path.name: path.stat().st_size for path in output.iterdir()}
-    assert set(sizes) == {"parser-heartbeat", "helper-heartbeat"}
-    await asyncio.sleep(0.08)
-    assert {path.name: path.stat().st_size for path in output.iterdir()} == sizes
-
-
-@pytest.mark.asyncio
-async def test_cancellation_stops_extractor_after_task_returns(tmp_path):
-    output = tmp_path / "out"
-    output.mkdir()
+    # Drive only the extractor's deadline clock. Both processes and the outer
+    # timeout run in real time, including when CI starts the helper slowly.
+    now = time.monotonic()
+    monkeypatch.setattr(extractor_process, "time", SimpleNamespace(monotonic=lambda: now))
+    limits = ExtractionLimits(timeout_seconds=5)
     task = asyncio.create_task(
         extract_bounded(
-            HangingHandler(),
-            tmp_path / "unused",
-            output,
-            ExtractionLimits(),
-            None,
-            None,
-            "cancelled-job",
+            HangingHandler(), tmp_path / "unused", output, limits, None, None, "hanging-job"
         )
     )
-    await asyncio.sleep(0.06)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
+    heartbeats = [output / name for name in ("parser-heartbeat", "helper-heartbeat")]
+    try:
+        async with asyncio.timeout(10):
+            while not all(path.exists() and path.stat().st_size for path in heartbeats):
+                if task.done():
+                    await task
+                    pytest.fail("extractor stopped before both processes wrote a heartbeat")
+                await asyncio.sleep(0.01)
+            if stop == "deadline":
+                now += limits.timeout_seconds + 1
+                with pytest.raises(BudgetExceeded, match="extraction_deadline"):
+                    await asyncio.shield(task)
+            else:
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
     sizes = {path.name: path.stat().st_size for path in output.iterdir()}
     await asyncio.sleep(0.08)
     assert {path.name: path.stat().st_size for path in output.iterdir()} == sizes
