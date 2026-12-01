@@ -8,7 +8,7 @@ A file analysis platform built around static analysis: upload files, trace archi
 
 ## Current milestone
 
-**2026-12-01 F-04 archive analysis passed local verification.** A ZIP with a damaged member now identifies the failed entry and continues scanning readable siblings. Seven fixed ZIP and 7z cases passed with native scanners. Separate tests covered password retries for two encrypted samples and selected RAR3 and RAR5 variants. Production Demo verification is pending. [F-04 cases and acceptance criteria](docs/static-quality.md#f-04-壓縮檔驗收)
+**2026-12-01 F-04 archive analysis passed local verification.** A ZIP with a damaged member now identifies the failed entry and continues scanning readable siblings. Seven fixed ZIP and 7z cases passed with native scanners. Separate tests covered password retries for two encrypted samples and selected RAR3 and RAR5 variants. Production Demo verification is pending. [F-04 production Demo deployment guide](docs/deploy-f04-archives.md) · [Local acceptance cases](docs/static-quality.md#f-04-壓縮檔驗收)
 
 **2026-11-29 — The default Q-05 YARA ruleset passed production demo acceptance.** The benign text sample ran once using the expected candidate image. The report and production page showed `malscan-bundled-basic` version `1.1.0`, with 15 rules across five files. The only match, `network_iocs`, was informational and the risk score was 0. The maintainer confirmed that the project wrote the rules and retained `NOASSERTION` for licensing. Per-file disabling was verified locally. [Acceptance summary](docs/milestones/2026-11-29-q05-yara-cloud-acceptance.json) · [Rule maintenance guide](docs/yara-rule-maintenance.md) · [Status checklist](docs/project-status.md)
 

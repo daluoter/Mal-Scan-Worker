@@ -195,7 +195,7 @@ poetry run pytest -q tests/test_archive_quality.py tests/test_zip_member_coverag
   tests/test_sevenz_member_coverage.py tests/test_rar_compatibility.py
 ```
 
-**正式 Demo 待驗收。** 部署後先以 `mixed.zip` 核對 Cloud Run 執行映像與候選版本，再比對下載的 JSON 與正式頁面。畫面應在壓縮檔結果中列出第 2 項失敗，來源樹應能分別開啟 `a-before.txt` 和 `c-after.txt` 的掃描結果。其餘案例依上表逐項記錄上傳、等待密碼或深度限制等實際結果。 [專案進度](project-status.md)
+**正式 Demo 待驗收。** 依手冊發布 Worker 和報告頁後，先以 `mixed.zip` 核對 Cloud Run 執行映像與候選版本，再比對下載的 JSON 與正式頁面。畫面應在壓縮檔結果中列出第 2 項失敗，來源樹應能分別開啟 `a-before.txt` 和 `c-after.txt` 的掃描結果。其餘案例依上表逐項記錄上傳、等待密碼或深度限制等實際結果。 [正式 Demo 部署步驟](deploy-f04-archives.md) · [專案進度](project-status.md)
 
 ## PDF 密碼流程的獨立驗收
 

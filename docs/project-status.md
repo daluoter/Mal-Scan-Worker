@@ -225,7 +225,7 @@ Durable Object（DO）像工作登記簿，另存工作、票證與派送狀態�
 | F-01 | 完成（限定格式／案例） | **PDF 使用者密碼恢復**：RC4／AES、缺密碼→錯誤→正確、原檔與解密子檔、持久 checkpoint 與累計預算已有本機驗證；直接 AES-128 與 ZIP 內 AES-128 已由使用者完成人工 smoke | 本機格式範圍見 [原生紀錄](milestones/2026-10-18-pdf-password.json)，雲端限定案例見 F-08；不支援 crypt filter 保留 partial，不代表所有 PDF 變種均已正式測試 |
 | F-02 | 完成（程式／本機驗證） | **Office 使用者密碼解密／恢復**：現代 OOXML、原始明文 bytes 子檔、共用掃描、既有密碼／checkpoint／預算契約；固定 suite 14 個 profile | [本批紀錄](milestones/2026-10-19-office-password.json)：Office 14／14、一般 40／40、PDF 12／12 原生案例，另有 57 組真實加密演算法測試。完整掃描固定案例與演算法單元覆蓋分開記錄。正式雲端另列 F-10；舊式 DOC／XLS／PPT 加密、IRM 不支援，詳見 [能力邊界](office-password.md) |
 | F-03 | 完成（程式／本機驗證） | **PDF 附件提取與 Office 嵌入物件深化**：宣告 PDF 附件位置、有界解碼、OOXML member／內部 relationship、OLE native／Package payload 與來源子檔整合 | [本批紀錄](milestones/2026-10-20-document-embedded.json)：附件原生 12／12、worker 1,379 通過／3 PostgreSQL opt-in 跳過；PDF 密碼 12／12、Office 密碼 14／14，更多回歸範圍見紀錄。來源、實際 bytes／hash、掃描、密碼及逐 occurrence 預算已核對，範圍見[能力邊界](document-embedded.md)；正式雲端另列 F-11 |
-| F-04 | 完成（程式／本機限定案例），正式 Demo 待驗收 | 損壞 ZIP 中仍可讀的成員繼續分析，報告保留解壓失敗成員的路徑與位置。ZIP／7z 已核對截斷、加密及 ZIP 巢狀深度邊界。RAR3／RAR5 已在本機驗證選定壓縮方式與缺少外部解壓器時的結果 | 接續以這批固定樣本核對正式 Demo 的執行映像、報告及畫面。 [F-04 本機驗收](static-quality.md#f-04-壓縮檔驗收) |
+| F-04 | 完成（程式／本機限定案例），正式 Demo 待驗收 | 損壞 ZIP 中仍可讀的成員繼續分析，報告保留解壓失敗成員的路徑與位置。ZIP／7z 已核對截斷、加密及 ZIP 巢狀深度邊界。RAR3／RAR5 已在本機驗證選定壓縮方式與缺少外部解壓器時的結果 | 接續以這批固定樣本核對正式 Demo 的執行映像、報告及畫面。 [正式 Demo 部署步驟](deploy-f04-archives.md) · [F-04 本機驗收](static-quality.md#f-04-壓縮檔驗收) |
 | F-05 | 待辦 | **PE／LNK／scripts 深度分析**；已有基礎 PE 結構及腳本啟發式 | 增加資源、overlay、捷徑與去混淆衍生檔的正常／異常對照、來源與限制，樣本不執行 |
 | F-06 | 待辦 | 郵件、ELF／Mach-O、ISO、APK 等專用能力 | 按需求逐格式定義 parser／extractor、資源邊界與成功／失敗案例；現有通用掃描不等於完整支援 |
 | F-07 | 待辦 | 大檔去混淆處理與限制評估 | 以實測決定 streaming／分段或維持限制；不為了通過 20 MB 驗收直接放寬安全上限 |
