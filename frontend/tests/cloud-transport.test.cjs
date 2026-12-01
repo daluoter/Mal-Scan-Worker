@@ -314,6 +314,20 @@ test('child polling refreshes an earlier queued snapshot after the root finishes
     assert.equal((await client.getJobStatus(CHILD)).status, 'done')
 })
 
+test('archive diagnostics on the root and projected child keep their own member evidence', async (t) => {
+    const client = new CloudTransport(BASE, ownedStorage())
+    const rootExtract = { archive_type: 'zip', extracted_count: 2, failed_members: [] }
+    const childExtract = { archive_type: 'rar', reason: 'rar_decoder_unavailable', failed_members: [
+        { origin_path: 'folder/note.txt', occurrence_index: 2, reason: 'rar_decoder_unavailable' },
+    ] }
+    const data = report({ results: { archive_extract: rootExtract } })
+    data.artifacts[0].report.results = { archive_extract: childExtract }
+    t.mock.method(global, 'fetch', async (url) => url.includes('/reports/')
+        ? json(data) : json(status({ status: 'done' })))
+    assert.deepEqual((await client.getReport(ROOT)).results.archive_extract, rootExtract)
+    assert.deepEqual((await client.getReport(CHILD)).results.archive_extract, childExtract)
+})
+
 test('a missing child report is not replaced by the root report', async (t) => {
     const client = new CloudTransport(BASE, ownedStorage())
     t.mock.method(global, 'fetch', async (url) => url.includes('/reports/')

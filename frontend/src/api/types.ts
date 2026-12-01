@@ -445,12 +445,13 @@ export interface Report {
         }
         archive_extract?: {
             archive_type: string | null
-            extracted_count: number
-            sub_jobs_created: number
-            total_extracted_bytes: number
-            malicious: boolean
-            reason: string | null
+            extracted_count?: number | null
+            sub_jobs_created?: number | null
+            total_extracted_bytes?: number | null
+            malicious?: boolean
+            reason?: string | null
             extraction_failed?: boolean
+            failed_members?: Array<{ origin_path: string; occurrence_index: number; reason: string }>
         }
         format_analysis?: Record<string, unknown>
         deobfuscation?: Record<string, unknown>

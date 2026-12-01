@@ -172,6 +172,31 @@ poetry run python -m malscan_worker.quality \
 遺失階段、重複階段、錯誤來源身份、失敗掃描及互相矛盾的 report 欄位。
 完整 ClamAV 容器基準與這些一般測試分開記錄。
 
+## F-04 壓縮檔驗收
+
+七個固定良性樣本已在本機透過共用靜態分析流程通過 7／7。這次離線測試實際使用 ClamAV 1.4.3（daily 28152）及 YARA 4.5.4。每個案例都核對分析範圍、子檔數及對應的解壓結果。 [固定樣本與預期值](../worker/quality/archive-v1.json)
+
+| 樣本 | 報告中可核對的結果 |
+| --- | --- |
+| `mixed.zip` | 整體為 `partial`。第二項 `b-damaged.txt` 的 CRC 校驗失敗。JSON 的 `archive_extract.failed_members` 記錄其路徑、`occurrence_index: 1` 及 `corrupt_zip_member`。來源樹有前後兩個成功解壓的文字子檔，合計 51 bytes。 |
+| `cut.zip`、`cut.7z` | 截斷檔各只產生根節點。解壓階段為 `partial`，原因分別為 `corrupt_zip_archive`、`corrupt_7z_archive`。 |
+| `layer-3.zip`、`layer-4.zip` | 預設深度下，三層 ZIP 可讀到文字子檔。四層 ZIP 在深度 3 保留最後一個可見的 ZIP，標示深度上限與部分分析。兩案均計入三個子檔。 |
+| `locked.zip`、`locked.7z` | AES ZIP 與檔頭加密 7z 均在原節點等待密碼，已提取檔案數為零。 |
+
+兩個加密樣本另以同一工作保存的 checkpoint 實測續跑。第一次送錯誤字串會繼續等待，送對後只產生一個 `reader-note.txt`，其 SHA-256、父節點、累計檔數及 bytes 均與固定樣本吻合。RAR 則以 `rarfile` 4.5 和 `unar` 驗證選定 RAR3／RAR5 solid 壓縮、RAR5 資料加密及檔頭加密案例。移除外部解壓器的測試仍能讀出同一封存檔內採儲存模式的成員，其餘受影響項目保留原因。 [密碼續跑測試](../worker/tests/test_archive_quality.py) · [RAR 相容性案例](../worker/tests/test_rar_compatibility.py)
+
+從 `worker` 目錄執行下列指令。第一個指令需先依上節設定 ClamAV 與 YARA，輸出目錄須為新路徑。若要執行上游 RAR 相容性案例，請把 `MALSCAN_TEST_RARFILE_SDIST` 設為本機 `rarfile-4.5.tar.gz` 路徑，並讓 `unar` 可由 `PATH` 找到。測試會核對來源套件的 SHA-256。
+
+```bash
+poetry run python -m malscan_worker.quality \
+  --manifest quality/archive-v1.json --jobs 1 \
+  --output-dir /absolute/path/to/new-archive-quality-run
+poetry run pytest -q tests/test_archive_quality.py tests/test_zip_member_coverage.py \
+  tests/test_sevenz_member_coverage.py tests/test_rar_compatibility.py
+```
+
+**正式 Demo 待驗收。** 部署後先以 `mixed.zip` 核對 Cloud Run 執行映像與候選版本，再比對下載的 JSON 與正式頁面。畫面應在壓縮檔結果中列出第 2 項失敗，來源樹應能分別開啟 `a-before.txt` 和 `c-after.txt` 的掃描結果。其餘案例依上表逐項記錄上傳、等待密碼或深度限制等實際結果。 [專案進度](project-status.md)
+
 ## PDF 密碼流程的獨立驗收
 
 [`pdf-password-v2.json`](../worker/quality/pdf-password-v2.json) 沿用 12 個真實加密 fixture（suite `pdf-password-v2.0.0`），

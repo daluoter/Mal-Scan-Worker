@@ -20,6 +20,7 @@ for (const extension of ['.ts', '.tsx']) {
 
 const { dynamicStatus, jobNeedsPassword, passwordTargetError, passwordTargets, shouldRefreshReport, stageCompleted } = require('../src/components/report/reportState.ts')
 const CoveragePanel = require('../src/components/report/AnalysisCoveragePanel.tsx').default
+const ArchiveExtractionPanel = require('../src/components/report/ArchiveExtractionPanel.tsx').default
 const DynamicPanel = require('../src/components/report/DynamicAnalysisPanel.tsx').default
 const ArtifactTreePanel = require('../src/components/report/ArtifactTreePanel.tsx').default
 const YaraRulesPanel = require('../src/components/report/YaraRulesPanel.tsx').default
@@ -40,6 +41,45 @@ function report(overrides = {}) {
 function render(Component, props) {
     return renderToStaticMarkup(React.createElement(StaticRouter, { location: '/' }, React.createElement(Component, props)))
 }
+
+test('archive panel distinguishes a reported zero from missing depth-limited metrics', () => {
+    const limited = render(ArchiveExtractionPanel, { report: report({
+        results: { archive_extract: { archive_type: 'zip', reason: 'Max depth 3 reached' } },
+        timings: { stages: [{ name: 'archive-extract', status: 'partial' }] },
+    }) })
+    assert.equal((limited.match(/未回報/g) || []).length, 3)
+    assert.match(limited, /尚未完整解壓/)
+    assert.match(limited, /解壓深度上限（3 層）/)
+    assert.doesNotMatch(limited, /NaN|已完成解壓階段|0 B/)
+
+    const empty = render(ArchiveExtractionPanel, { report: report({
+        results: { archive_extract: { archive_type: 'zip', extracted_count: 0, sub_jobs_created: 0, total_extracted_bytes: 0 } },
+        timings: { stages: [{ name: 'archive-extract', status: 'ok' }] },
+    }) })
+    assert.match(empty, /0 B/)
+    assert.match(empty, /已完成解壓階段/)
+    assert.doesNotMatch(empty, /未回報|未能解壓的項目/)
+})
+
+test('partial archive panel shows individual failures with their original paths and ordinals', () => {
+    const partial = render(ArchiveExtractionPanel, { report: report({
+        results: { archive_extract: {
+            archive_type: 'rar', extracted_count: 1, total_extracted_bytes: 23,
+            reason: 'rar_unsupported_member',
+            failed_members: [
+                { occurrence_index: 1, origin_path: 'folder/a&b.txt', reason: 'rar_unsupported_member' },
+                { occurrence_index: 3, origin_path: 'folder/a&b.txt', reason: 'rar_decoder_unavailable' },
+            ],
+        } },
+        timings: { stages: [{ name: 'archive-extract', status: 'partial' }] },
+    }) })
+    assert.match(partial, /尚未完整解壓/)
+    assert.match(partial, /第 2 項/)
+    assert.match(partial, /第 4 項/)
+    assert.equal((partial.match(/folder\/a&amp;b\.txt/g) || []).length, 2)
+    assert.match(partial, /解壓所需的 RAR 工具無法使用/)
+    assert.doesNotMatch(partial, /rar_unsupported_member|rar_decoder_unavailable|已完成解壓階段/)
+})
 
 test('partial static reports refresh for child/password/dynamic work and stop once complete', () => {
     assert.equal(shouldRefreshReport(report()), true)

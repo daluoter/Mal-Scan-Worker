@@ -1,0 +1,390 @@
+{
+  "schema_version": 1,
+  "corpus_version": "archive-v1.0.0",
+  "scope": "Benign default-depth, damaged-member and encrypted archive controls through the shared static runner. Both encrypted samples use the public inner filename stem reader-note as their test input.",
+  "rules_sha256": "52cc7df2f9732941bce0f079bb70b36f01f04008b0a458398ef3ee58679a7dcc",
+  "fixtures": {
+    "note": {
+      "kind": "text",
+      "text": "Archive quality note.\n",
+      "sha256": "b5e6e13f4f6c3007b7447f7e81eb5da1a9f35b9361ce9bfc261334e365b66904"
+    },
+    "layer-1": {
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "reader-note.txt",
+          "fixture": "note"
+        }
+      ],
+      "sha256": "4745c5317d1d111cb7d9fbfce616f49362a6c4cfe591d3e55f04d2d1cc9af988"
+    },
+    "layer-2": {
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "layer-1.zip",
+          "fixture": "layer-1"
+        }
+      ],
+      "sha256": "13e0a34ce03ea70ea987d75e6c889d1a4e754001dbba28cdd60a38b358e02b42"
+    },
+    "layer-3": {
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "layer-2.zip",
+          "fixture": "layer-2"
+        }
+      ],
+      "sha256": "698ab9aac2626ecdfc84dde9dce7c340ecb1c56e9599b4aafe71fc39efdef222"
+    },
+    "layer-4": {
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "layer-3.zip",
+          "fixture": "layer-3"
+        }
+      ],
+      "sha256": "51e4133f9971176df4ffa67c55ba711aa6d9654ec06105016be69d8b51d7f8ce"
+    },
+    "zip-bad-crc": {
+      "kind": "frozen",
+      "base64": "UEsDBBQAAAAAAAAAIVDQOB/xGgAAABoAAAAMAAAAYS1iZWZvcmUudHh0QmVmb3JlIHRoZSBkYW1hZ2VkIGVudHJ5LgpQSwMEFAAAAAAAAAAhUOCpQ14ZAAAAGQAAAA0AAABiLWRhbWFnZWQudHh0Y0hBTkdFRCBBRlRFUiBBUkNISVZJTkcuClBLAwQUAAAAAAAAACFQ5Lw8tBkAAAAZAAAACwAAAGMtYWZ0ZXIudHh0QWZ0ZXIgdGhlIGRhbWFnZWQgZW50cnkuClBLAQIUAxQAAAAAAAAAIVDQOB/xGgAAABoAAAAMAAAAAAAAAAAAAACkgQAAAABhLWJlZm9yZS50eHRQSwECFAMUAAAAAAAAACFQ4KlDXhkAAAAZAAAADQAAAAAAAAAAAAAApIFEAAAAYi1kYW1hZ2VkLnR4dFBLAQIUAxQAAAAAAAAAIVDkvDy0GQAAABkAAAALAAAAAAAAAAAAAACkgYgAAABjLWFmdGVyLnR4dFBLBQYAAAAAAwADAK4AAADKAAAAAAA=",
+      "sha256": "884821fdfa4d34cf4c3796dc3428b24e447e7b13a5f52706b1981eb3be278e80"
+    },
+    "zip-cut": {
+      "kind": "frozen",
+      "base64": "UEsDBBQAAAAAAAAAIVDQOB/xGgAAABoAAAAMAAAAYS1iZWZvcmUudHh0QmVmb3JlIHRoZSBkYW1hZ2VkIGVudHJ5LgpQSwMEFAAAAAAAAAAhUOCpQ14ZAAAAGQAAAA0AAABiLWRhbWFnZWQudHh0Q2hhbmdlZCBhZnRlciBhcmNoaXZpbmcuClBLAwQUAAAAAAAAACFQ5Lw8tBkAAAAZAAAACwAAAGMtYWZ0ZXIudHh0QWZ0ZXIgdGhlIGRhbWFnZWQgZW50cnkuClBLAQIUAxQAAAAAAAAAIVDQOB/xGgAAABoAAAAMAAAAAAAAAAAAAACkgQAAAABhLWJlZm9yZS50eHRQSwECFAMUAAAAAAAAACFQ4KlDXhkAAAAZAAAADQAAAAAAAAAAAAAApIFEAAAAYi1kYW1hZ2VkLnR4dFBLAQIUAxQAAAAAAAAAIVDkvDy0GQAAABkAAAALAAAAAAAAAAAAAACkgYgAAABjLWFmdGVyLnR4dA==",
+      "sha256": "474be489df74450fbdb59b00c4b488e47f41dd04da84f89a80f3eb8caade19d7"
+    },
+    "sevenz-cut": {
+      "kind": "frozen",
+      "base64": "N3q8ryccAAT2PODXfAAAAAAAAAAUAAAAAAAAAPC1zAYBABVBcmNoaXZlIHF1YWxpdHkgbm90ZS4KAOAAZABaXQAAgTMHrg/PpC64D9RqXn3l192b5q9SeBCXbo4K5fmoxADH1YPB2CkFj3H6XOaWdV+ywOjlT7VcBbAkUxSBJ4XCH0Snjk41u3E74tGocRIBsEA0qWwUo68IAzAAFwYaAQ==",
+      "sha256": "55fdfb6581b083619fd3f6fa4260a5eb68666b11567ea6e086a100b26b91b47b"
+    },
+    "aes-zip": {
+      "kind": "frozen",
+      "base64": "UEsDBBQAAQBjACNPfl0El8HhMgAAABYAAAAPAAsAcmVhZGVyLW5vdGUudHh0AZkHAAEAQUUDAADqr/W2E2SBGaTpHhO34heRxV9suhMLKp5ONU57CWh++4kgp4xq5N0jjjvYsngFpr/mbVBLAQIUAxQAAQBjACNPfl0El8HhMgAAABYAAAAPAAsAAAAAAAAAAACAAQAAAAByZWFkZXItbm90ZS50eHQBmQcAAQBBRQMAAFBLBQYAAAAAAQABAEgAAABqAAAAAAA=",
+      "sha256": "777066f5d016f37c34d9dff565e5925f9a699cc7c723229b0a86520c7c0dfede"
+    },
+    "locked-sevenz": {
+      "kind": "frozen",
+      "base64": "N3q8ryccAAT5wSVBoAAAAAAAAAApAAAAAAAAACkMfRablAckxyhz1mQ4LsBk4dudWihlmjFLirijQhNkGs5RiJUZaedlDy/5bT+wsnY3tqmfiwSoPw3h41+eDGwTa1MZC9+p4VQw2lpaGiEue9i5jxqtgThwP1j5/LUpmN+GkcJppjdjdXSaAMYRv1X8qw4dFuquCXREmhJOUdSXfvAMzqfp/MDgRH51QKP12ekxtnTmERyQaBr2JJO2lz7DcDOFFwYgAQmAgAAHCwEAASQG8QcBElMPvUgc0wPDD02I5oz8Fi5rAgx5AAA=",
+      "sha256": "e899a77b71406f29c2d641b65774071773cf8d61d1d2b9bbfc057e95703d9cbd"
+    }
+  },
+  "cases": [
+    {
+      "id": "zip-bad-crc",
+      "fixture": "zip-bad-crc",
+      "filename": "mixed.zip",
+      "label": "failure",
+      "expect": {
+        "static_status": "partial",
+        "artifact_count": 3,
+        "yara_rules": [],
+        "infected_artifacts": 0,
+        "root_stages": {
+          "archive-extract": "partial"
+        },
+        "checks": [
+          {
+            "path": [
+              "results",
+              "archive_extract",
+              "reason"
+            ],
+            "equals": "corrupt_zip_member"
+          },
+          {
+            "path": [
+              "results",
+              "archive_extract",
+              "extracted_count"
+            ],
+            "equals": 2
+          },
+          {
+            "path": [
+              "artifacts",
+              1,
+              "origin_path"
+            ],
+            "equals": "a-before.txt"
+          },
+          {
+            "path": [
+              "artifacts",
+              1,
+              "sha256"
+            ],
+            "equals": "7d3fb0631292def50e3512e5f1178a34d60977a1ab0e6e9d3e3dcf8d4503aec6"
+          },
+          {
+            "path": [
+              "artifacts",
+              2,
+              "origin_path"
+            ],
+            "equals": "c-after.txt"
+          },
+          {
+            "path": [
+              "artifacts",
+              2,
+              "sha256"
+            ],
+            "equals": "da4eca1ab401e891948c160b4998803789c7c540ff372fd71075e2b47279af48"
+          }
+        ]
+      }
+    },
+    {
+      "id": "zip-cut",
+      "fixture": "zip-cut",
+      "filename": "cut.zip",
+      "label": "failure",
+      "expect": {
+        "static_status": "partial",
+        "artifact_count": 1,
+        "yara_rules": [],
+        "infected_artifacts": 0,
+        "root_stages": {
+          "archive-extract": "partial"
+        },
+        "checks": [
+          {
+            "path": [
+              "results",
+              "archive_extract",
+              "reason"
+            ],
+            "equals": "corrupt_zip_archive"
+          },
+          {
+            "path": [
+              "results",
+              "archive_extract",
+              "extracted_count"
+            ],
+            "equals": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "sevenz-cut",
+      "fixture": "sevenz-cut",
+      "filename": "cut.7z",
+      "label": "failure",
+      "expect": {
+        "static_status": "partial",
+        "artifact_count": 1,
+        "yara_rules": [],
+        "infected_artifacts": 0,
+        "root_stages": {
+          "archive-extract": "partial"
+        },
+        "checks": [
+          {
+            "path": [
+              "results",
+              "archive_extract",
+              "reason"
+            ],
+            "equals": "corrupt_7z_archive"
+          },
+          {
+            "path": [
+              "results",
+              "archive_extract",
+              "extracted_count"
+            ],
+            "equals": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "layer-3",
+      "fixture": "layer-3",
+      "filename": "layer-3.zip",
+      "label": "benign",
+      "expect": {
+        "static_status": "complete",
+        "artifact_count": 4,
+        "yara_rules": [],
+        "infected_artifacts": 0,
+        "root_stages": {
+          "archive-extract": "ok"
+        },
+        "checks": [
+          {
+            "path": [
+              "artifacts",
+              3,
+              "origin_path"
+            ],
+            "equals": "reader-note.txt"
+          },
+          {
+            "path": [
+              "artifacts",
+              3,
+              "sha256"
+            ],
+            "equals": "b5e6e13f4f6c3007b7447f7e81eb5da1a9f35b9361ce9bfc261334e365b66904"
+          },
+          {
+            "path": [
+              "artifacts",
+              3,
+              "depth"
+            ],
+            "equals": 3
+          },
+          {
+            "path": [
+              "artifacts",
+              3,
+              "report",
+              "results",
+              "archive_extract",
+              "reason"
+            ],
+            "equals": "Not an archive"
+          },
+          {
+            "path": [
+              "execution_budget",
+              "used_files"
+            ],
+            "equals": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "layer-4",
+      "fixture": "layer-4",
+      "filename": "layer-4.zip",
+      "label": "failure",
+      "expect": {
+        "static_status": "partial",
+        "artifact_count": 4,
+        "yara_rules": [],
+        "infected_artifacts": 0,
+        "root_stages": {
+          "archive-extract": "ok"
+        },
+        "checks": [
+          {
+            "path": [
+              "artifacts",
+              3,
+              "origin_path"
+            ],
+            "equals": "layer-1.zip"
+          },
+          {
+            "path": [
+              "artifacts",
+              3,
+              "sha256"
+            ],
+            "equals": "4745c5317d1d111cb7d9fbfce616f49362a6c4cfe591d3e55f04d2d1cc9af988"
+          },
+          {
+            "path": [
+              "artifacts",
+              3,
+              "depth"
+            ],
+            "equals": 3
+          },
+          {
+            "path": [
+              "artifacts",
+              3,
+              "report",
+              "results",
+              "archive_extract",
+              "reason"
+            ],
+            "equals": "Max depth 3 reached"
+          },
+          {
+            "path": [
+              "execution_budget",
+              "used_files"
+            ],
+            "equals": 3
+          }
+        ],
+        "partial_stages": [
+          "archive-extract"
+        ]
+      }
+    },
+    {
+      "id": "aes-zip",
+      "fixture": "aes-zip",
+      "filename": "locked.zip",
+      "label": "benign",
+      "expect": {
+        "static_status": "password_required",
+        "artifact_count": 1,
+        "yara_rules": [],
+        "infected_artifacts": 0,
+        "root_stages": {
+          "archive-extract": "password_required"
+        },
+        "checks": [
+          {
+            "path": [
+              "execution_budget",
+              "used_files"
+            ],
+            "equals": 0
+          }
+        ],
+        "job_status": "password_required",
+        "report_complete": false,
+        "not_run_stages": [
+          "document-analysis"
+        ]
+      }
+    },
+    {
+      "id": "locked-sevenz",
+      "fixture": "locked-sevenz",
+      "filename": "locked.7z",
+      "label": "benign",
+      "expect": {
+        "static_status": "password_required",
+        "artifact_count": 1,
+        "yara_rules": [],
+        "infected_artifacts": 0,
+        "root_stages": {
+          "archive-extract": "password_required"
+        },
+        "checks": [
+          {
+            "path": [
+              "execution_budget",
+              "used_files"
+            ],
+            "equals": 0
+          }
+        ],
+        "job_status": "password_required",
+        "report_complete": false,
+        "not_run_stages": [
+          "document-analysis"
+        ]
+      }
+    }
+  ]
+}

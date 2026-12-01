@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import io
+import lzma
 import os
+import struct
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING, Any
@@ -27,6 +31,7 @@ from malscan_worker.extractors.base import (
     ExtractedFile,
     ExtractionLimits,
     ExtractionResult,
+    FailedMember,
     FormatHandler,
 )
 from malscan_worker.extractors.safety import (
@@ -62,16 +67,21 @@ class SevenZipHandler(FormatHandler):
         limits: ExtractionLimits,
         password: str | None = None,
     ) -> ExtractionResult:
+        if py7zr is None:
+            return ExtractionResult(
+                files=[], warnings=["sevenz_decoder_unavailable"], archive_type="7z"
+            )
+
         try:
             return self._extract(file_path, extract_dir, limits, password)
         except (ArchivePasswordRequiredError, ArchiveWrongPasswordError):
             raise
         except Exception as exc:
-            # Encrypted headers fail while opening, before member iteration.
             if _is_password_required_error(exc):
                 raise ArchivePasswordRequiredError("7z") from exc
-            if password and "wrong password" in str(exc).lower():
-                raise ArchiveWrongPasswordError("7z") from exc
+            reason = _decode_failure_reason(exc)
+            if reason:
+                return ExtractionResult(files=[], warnings=[reason], archive_type="7z")
             raise
 
     def _extract(
@@ -81,15 +91,14 @@ class SevenZipHandler(FormatHandler):
         limits: ExtractionLimits,
         password: str | None = None,
     ) -> ExtractionResult:
-        if py7zr is None:
-            raise RuntimeError("py7zr not available")
-
         files: list[ExtractedFile] = []
         warnings: list[str] = []
-        with py7zr.SevenZipFile(file_path, mode="r", password=password) as archive:
+        failed_members: list[FailedMember] = []
+        with _open_archive(file_path, password) as archive:
+            directory = archive.list()
             members = [
                 item
-                for item in archive.list()
+                for item in directory
                 if getattr(item, "filename", None) and not getattr(item, "is_directory", False)
             ]
             password_protected = bool(archive.needs_password())
@@ -117,7 +126,9 @@ class SevenZipHandler(FormatHandler):
                 )
 
             total_extracted_bytes = 0
-            for member_index, member in enumerate(members):
+            for member_index, member in enumerate(directory):
+                if not getattr(member, "filename", None) or getattr(member, "is_directory", False):
+                    continue
                 member_name = str(member.filename)
 
                 if len(files) >= limits.max_files:
@@ -159,7 +170,13 @@ class SevenZipHandler(FormatHandler):
                         raise ArchivePasswordRequiredError("7z") from exc
                     if _is_wrong_password_error(exc, password_protected, password):
                         raise ArchiveWrongPasswordError("7z") from exc
-                    raise
+                    reason = _decode_failure_reason(exc)
+                    if reason is None:
+                        raise
+                    Path(target).unlink(missing_ok=True)
+                    warnings.append(reason)
+                    failed_members.append(FailedMember(member_name, member_index, reason))
+                    break
 
                 written = os.path.getsize(target)
 
@@ -198,7 +215,59 @@ class SevenZipHandler(FormatHandler):
             warnings=warnings,
             archive_type="7z",
             password_protected=password_protected,
+            failed_members=failed_members,
         )
+
+
+def _decode_failure_reason(exc: Exception) -> str | None:
+    from py7zr.exceptions import (
+        Bad7zFile,
+        CrcError,
+        DecompressionError,
+        UnsupportedCompressionMethodError,
+    )
+
+    if isinstance(exc, UnsupportedCompressionMethodError):
+        return "unsupported_7z_codec"
+    if isinstance(
+        exc, (Bad7zFile, CrcError, DecompressionError, EOFError, lzma.LZMAError, struct.error)
+    ) or (
+        isinstance(exc, TypeError)
+        and str(exc).startswith(("Unknown field:", "ord() expected a character"))
+    ):
+        return "corrupt_7z_archive"
+    return None
+
+
+@contextmanager
+def _open_archive(file_path: Path, password: str | None) -> Iterator[Any]:
+    # py7zr 0.22 marks *any* archive encrypted if given a password on open.
+    # First let its parser identify encryption from the file itself.
+    try:
+        probe = py7zr.SevenZipFile(file_path, mode="r")
+    except Exception as exc:
+        if not _is_password_required_error(exc):
+            raise
+        header_encrypted = True
+    else:
+        with probe as archive:
+            if not archive.needs_password():
+                yield archive
+                return
+        header_encrypted = False
+
+    if not password:
+        raise ArchivePasswordRequiredError("7z")
+    try:
+        unlocked = py7zr.SevenZipFile(file_path, mode="r", password=password)
+    except Exception as exc:
+        # py7zr has no distinct wrong-password signal for encrypted headers.
+        # Offer a retry only if the passwordless probe confirmed a locked header.
+        if header_encrypted and _decode_failure_reason(exc) == "corrupt_7z_archive":
+            raise ArchiveWrongPasswordError("7z") from exc
+        raise
+    with unlocked as archive:
+        yield archive
 
 
 def _preflight_reason(
@@ -289,6 +358,7 @@ def _extract_bounded_members(
     warnings: list[str] = []
     total_written = 0
     archive_size = file_path.stat().st_size
+    failed_members: list[FailedMember] = []
 
     class BoundedDiskIO(MemIO):
         def __init__(self, target: Path, member_name: str, origin: str, declared: int):
@@ -334,6 +404,12 @@ def _extract_bounded_members(
             self._buf.close()
             if exc_type is not None:
                 self.target.unlink(missing_ok=True)
+                if isinstance(exc_val, Exception):
+                    reason = _decode_failure_reason(exc_val)
+                    if reason:
+                        failed_members.append(
+                            FailedMember(self.member_name, self.occurrence_index, reason)
+                        )
             else:
                 files.append(
                     ExtractedFile(
@@ -386,10 +462,14 @@ def _extract_bounded_members(
             raise ArchivePasswordRequiredError("7z") from exc
         if _is_wrong_password_error(exc, password_protected, password):
             raise ArchiveWrongPasswordError("7z") from exc
-        raise
+        reason = _decode_failure_reason(exc)
+        if reason is None:
+            raise
+        warnings.append(reason)
     return ExtractionResult(
         files=files,
         archive_type="7z",
         warnings=warnings,
         password_protected=password_protected,
+        failed_members=failed_members,
     )

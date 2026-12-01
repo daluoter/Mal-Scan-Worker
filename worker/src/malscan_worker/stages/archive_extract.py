@@ -7,7 +7,7 @@ creates artifact records for extracted files, and submits sub-jobs.
 import hashlib
 import os
 from collections.abc import Mapping
-from dataclasses import fields
+from dataclasses import asdict, fields
 from datetime import datetime, timezone
 from pathlib import Path
 from types import MappingProxyType
@@ -24,6 +24,7 @@ from malscan_worker.exceptions import (
 )
 from malscan_worker.extractors import (
     ExtractionLimits,
+    ExtractionResult,
     get_default_registry,
 )
 from malscan_worker.extractors.process import extract_bounded
@@ -152,12 +153,7 @@ class ArchiveExtractStage(Stage):
 
         # --- Zip bomb check -------------------------------------------------
         if result.malicious:
-            return self._malicious_result(
-                started_at,
-                result.reason or "Unsafe archive extraction aborted",
-                handler.name,
-                limit_reason=result.limit_reason,
-            )
+            return self._malicious_result(started_at, result, handler.name)
 
         # Local extractor limits also make coverage incomplete, even when the
         # shared root still has capacity. Configuration limits imply no verdict.
@@ -300,6 +296,7 @@ class ArchiveExtractStage(Stage):
                 "sub_jobs_created": sub_jobs_created,
                 "artifacts_created": len(created_artifacts),
                 "warnings": result.warnings,
+                "failed_members": [asdict(member) for member in result.failed_members],
                 "total_extracted_bytes": sum(ef.size for ef in result.files),
                 "archive_summary": archive_summary,
                 "heuristics": [_serialize_heuristic(hit) for hit in heuristics],
@@ -366,13 +363,13 @@ class ArchiveExtractStage(Stage):
     def _malicious_result(
         self,
         started_at: datetime,
-        reason: str,
+        result: ExtractionResult,
         archive_type: str,
-        *,
-        limit_reason: str | None = None,
     ) -> StageResult:
         # An extractor safety signal is separate from analysis coverage. No child
         # output from an aborted extraction is submitted or claimed as analyzed.
+        reason = result.reason or "Unsafe archive extraction aborted"
+        limit_reason = result.limit_reason
         if limit_reason is None:
             lowered = reason.lower()
             if "expansion ratio" in lowered:
@@ -392,6 +389,8 @@ class ArchiveExtractStage(Stage):
                 "malicious": True,
                 "extraction_aborted": True,
                 "coverage_incomplete": True,
+                "warnings": result.warnings,
+                "failed_members": [asdict(member) for member in result.failed_members],
                 "resource_limited": limit_reason is not None,
                 "limit_reason": limit_reason,
                 "reason": reason,

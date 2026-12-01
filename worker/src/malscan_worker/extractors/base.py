@@ -19,6 +19,15 @@ class ExtractedFile:
 
 
 @dataclass
+class FailedMember:
+    """Archive directory entry whose contents could not be verified."""
+
+    origin_path: str
+    occurrence_index: int
+    reason: str
+
+
+@dataclass
 class ExtractionLimits:
     """Configurable safety limits for extraction."""
 
@@ -45,6 +54,7 @@ class ExtractionResult:
     password_protected: bool = False
     resource_limited: bool = False
     limit_reason: str | None = None
+    failed_members: list[FailedMember] = field(default_factory=list)
 
 
 class FormatHandler(ABC):

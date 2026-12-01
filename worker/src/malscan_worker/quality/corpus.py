@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import gzip
 import hashlib
 import io
@@ -44,6 +45,9 @@ def fixture_bytes(definitions: dict[str, Any], name: str, stack: tuple[str, ...]
     kind = spec.get("kind")
     if kind == "text":
         payload = spec["text"].encode("utf-8")
+    elif kind == "frozen":
+        # Preserve exact damaged or encrypted bytes, including random salts and IVs.
+        payload = base64.b64decode(spec["base64"], validate=True)
     elif kind == "eicar":
         payload = EICAR
     elif kind == "pe":

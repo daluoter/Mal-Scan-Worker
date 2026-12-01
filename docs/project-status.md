@@ -1,6 +1,6 @@
 # 專案進度清單
 
-更新日期：2026-11-30（Asia/Taipei）。這份清單集中記錄已完成、進行中與尚未完成的工作。
+更新日期：2026-12-01（Asia/Taipei）。這份清單集中記錄已完成、進行中與尚未完成的工作。
 [路線圖](roadmap.md)說明排序，[支援矩陣](analysis-support.md)說明目前可用能力。
 每一批開發、測試或部署都要更新相關 ID 的狀態、證據與剩餘條件。項目未取得完成條件的證據前，不標為完成。
 
@@ -17,7 +17,7 @@
 | 密碼與文件 | PDF／支援的 Office 解鎖、逐檔三次、錯誤提示及 F-11 附件三案完成限定驗收 |
 | 自動維護 | 排程、告警、一次更新、同候選復原與一次舊映像清理已取得證據；P0-12 整項仍進行中 |
 | 資料與成本 | GCS 11/20 驗收 3 個保存物件到期後皆缺席；11 月 SKU 已確認主要淨費用是映像儲存；11/16 同倉庫回報容量下降已有比較證據，持續容量／費用趨勢、DO／新 root 清理及真實回退仍待驗證 |
-| 後續功能 | Q-06 Office XML 弱 XOR 修正已通過限定雲端驗收。Q-05 已完成預設 YARA 規則包的正式 Demo 驗收。接著補 F-04 壓縮檔案例，再處理 F-05 PE／LNK／scripts、排隊體驗與效能，真實 CAPE 後排 |
+| 後續功能 | Q-06 Office XML 弱 XOR 修正已通過限定雲端驗收。Q-05 已完成預設 YARA 規則包的正式 Demo 驗收。F-04 壓縮檔已通過本機限定案例，接續正式 Demo 驗收，再處理 F-05 PE／LNK／scripts、排隊體驗與效能，真實 CAPE 後排 |
 
 11/23 已核對固定 DOCX 的完成報告。三個 XML 子檔各由 4 分降至 0 分，原始網址及位置保留，內嵌 PDF 成功提取並完成適用掃描。使用者從私人取證檔比對出 1 筆對應 execution，完整映像參照與 Q-06 候選吻合。本子項完成限定雲端驗收，新來源啟用後心跳仍按 P0-12 核對。 [驗收摘要](milestones/2026-11-23-office-xor-cloud-acceptance.json) · [部署手冊](deploy-q06-office-xor.md)
 
@@ -225,7 +225,7 @@ Durable Object（DO）像工作登記簿，另存工作、票證與派送狀態�
 | F-01 | 完成（限定格式／案例） | **PDF 使用者密碼恢復**：RC4／AES、缺密碼→錯誤→正確、原檔與解密子檔、持久 checkpoint 與累計預算已有本機驗證；直接 AES-128 與 ZIP 內 AES-128 已由使用者完成人工 smoke | 本機格式範圍見 [原生紀錄](milestones/2026-10-18-pdf-password.json)，雲端限定案例見 F-08；不支援 crypt filter 保留 partial，不代表所有 PDF 變種均已正式測試 |
 | F-02 | 完成（程式／本機驗證） | **Office 使用者密碼解密／恢復**：現代 OOXML、原始明文 bytes 子檔、共用掃描、既有密碼／checkpoint／預算契約；固定 suite 14 個 profile | [本批紀錄](milestones/2026-10-19-office-password.json)：Office 14／14、一般 40／40、PDF 12／12 原生案例，另有 57 組真實加密演算法測試。完整掃描固定案例與演算法單元覆蓋分開記錄。正式雲端另列 F-10；舊式 DOC／XLS／PPT 加密、IRM 不支援，詳見 [能力邊界](office-password.md) |
 | F-03 | 完成（程式／本機驗證） | **PDF 附件提取與 Office 嵌入物件深化**：宣告 PDF 附件位置、有界解碼、OOXML member／內部 relationship、OLE native／Package payload 與來源子檔整合 | [本批紀錄](milestones/2026-10-20-document-embedded.json)：附件原生 12／12、worker 1,379 通過／3 PostgreSQL opt-in 跳過；PDF 密碼 12／12、Office 密碼 14／14，更多回歸範圍見紀錄。來源、實際 bytes／hash、掃描、密碼及逐 occurrence 預算已核對，範圍見[能力邊界](document-embedded.md)；正式雲端另列 F-11 |
-| F-04 | 進行中 | ZIP／7z 巢狀、不同密碼、同名 entries 與 budget 已有案例 | 補更多損壞／深度／加密變種與 RAR 外部解壓器相容性，未知／缺工具有明確原因 |
+| F-04 | 完成（程式／本機限定案例），正式 Demo 待驗收 | 損壞 ZIP 中仍可讀的成員繼續分析，報告保留解壓失敗成員的路徑與位置。ZIP／7z 已核對截斷、加密及 ZIP 巢狀深度邊界。RAR3／RAR5 已在本機驗證選定壓縮方式與缺少外部解壓器時的結果 | 接續以這批固定樣本核對正式 Demo 的執行映像、報告及畫面。 [F-04 本機驗收](static-quality.md#f-04-壓縮檔驗收) |
 | F-05 | 待辦 | **PE／LNK／scripts 深度分析**；已有基礎 PE 結構及腳本啟發式 | 增加資源、overlay、捷徑與去混淆衍生檔的正常／異常對照、來源與限制，樣本不執行 |
 | F-06 | 待辦 | 郵件、ELF／Mach-O、ISO、APK 等專用能力 | 按需求逐格式定義 parser／extractor、資源邊界與成功／失敗案例；現有通用掃描不等於完整支援 |
 | F-07 | 待辦 | 大檔去混淆處理與限制評估 | 以實測決定 streaming／分段或維持限制；不為了通過 20 MB 驗收直接放寬安全上限 |

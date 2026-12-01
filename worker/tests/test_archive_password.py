@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+import rarfile
 from malscan_worker.exceptions import ArchivePasswordRequiredError, ArchiveWrongPasswordError
 from malscan_worker.extractors.base import ExtractionLimits, ExtractionResult
 from malscan_worker.extractors.zip_handler import ZipHandler
@@ -951,15 +952,13 @@ def test_extract_rar_encrypted_without_password_raises_required(tmp_path):
     fake_rar.write_bytes(b"Rar!\x1a\x07")
 
     with patch(
-        "malscan_worker.extractors.rar_handler.rarfile",
-        SimpleNamespace(
-            RarFile=lambda *a, **k: _FakeRarArchive(
-                [_FakeArchiveInfo("a.txt", 10)],
-                True,
-                password_error="required",
-            )
+        "malscan_worker.extractors.rar_handler.rarfile.RarFile",
+        side_effect=lambda *a, **k: _FakeRarArchive(
+            k["info_callback"],
+            [_FakeArchiveInfo("a.txt", 10)],
+            True,
+            password_error="required",
         ),
-        create=True,
     ):
         with pytest.raises(ArchivePasswordRequiredError):
             handler.extract(fake_rar, tmp_path / "out", ExtractionLimits())
@@ -974,15 +973,13 @@ def test_extract_rar_wrong_password_raises_wrong_password(tmp_path):
     fake_rar.write_bytes(b"Rar!\x1a\x07")
 
     with patch(
-        "malscan_worker.extractors.rar_handler.rarfile",
-        SimpleNamespace(
-            RarFile=lambda *a, **k: _FakeRarArchive(
-                [_FakeArchiveInfo("a.txt", 10)],
-                True,
-                password_error="wrong",
-            )
+        "malscan_worker.extractors.rar_handler.rarfile.RarFile",
+        side_effect=lambda *a, **k: _FakeRarArchive(
+            k["info_callback"],
+            [_FakeArchiveInfo("a.txt", 10)],
+            True,
+            password_error="wrong",
         ),
-        create=True,
     ):
         with pytest.raises(ArchiveWrongPasswordError):
             handler.extract(fake_rar, tmp_path / "out", ExtractionLimits(), password="bad-pass")
@@ -998,15 +995,13 @@ def test_extract_rar_success_with_password_does_not_mark_password_protected(tmp_
     extract_dir = tmp_path / "out-rar-success"
     extract_dir.mkdir()
     with patch(
-        "malscan_worker.extractors.rar_handler.rarfile",
-        SimpleNamespace(
-            RarFile=lambda *a, **k: _FakeRarArchive(
-                [_FakeArchiveInfo("a.txt", 5)],
-                False,
-                file_payloads={"a.txt": b"hello"},
-            )
+        "malscan_worker.extractors.rar_handler.rarfile.RarFile",
+        side_effect=lambda *a, **k: _FakeRarArchive(
+            k["info_callback"],
+            [_FakeArchiveInfo("a.txt", 5)],
+            False,
+            file_payloads={"a.txt": b"hello"},
         ),
-        create=True,
     ):
         result = handler.extract(fake_rar, extract_dir, ExtractionLimits(), password="secret")
 
@@ -1024,15 +1019,13 @@ def test_extract_rar_success_with_detected_encryption_sets_password_protected(tm
     extract_dir = tmp_path / "out-rar-detected"
     extract_dir.mkdir()
     with patch(
-        "malscan_worker.extractors.rar_handler.rarfile",
-        SimpleNamespace(
-            RarFile=lambda *a, **k: _FakeRarArchive(
-                [_FakeArchiveInfo("a.txt", 5)],
-                True,
-                file_payloads={"a.txt": b"hello"},
-            )
+        "malscan_worker.extractors.rar_handler.rarfile.RarFile",
+        side_effect=lambda *a, **k: _FakeRarArchive(
+            k["info_callback"],
+            [_FakeArchiveInfo("a.txt", 5)],
+            True,
+            file_payloads={"a.txt": b"hello"},
         ),
-        create=True,
     ):
         result = handler.extract(fake_rar, extract_dir, ExtractionLimits(), password="secret")
 
@@ -1051,11 +1044,10 @@ def test_extract_rar_preflight_total_bytes_blocks_cli_extraction(tmp_path):
     extract_dir.mkdir()
 
     with patch(
-        "malscan_worker.extractors.rar_handler.rarfile",
-        SimpleNamespace(
-            RarFile=lambda *a, **k: _FakeRarArchive([_FakeArchiveInfo("big.bin", 500)], False)
+        "malscan_worker.extractors.rar_handler.rarfile.RarFile",
+        side_effect=lambda *a, **k: _FakeRarArchive(
+            k["info_callback"], [_FakeArchiveInfo("big.bin", 500)], False
         ),
-        create=True,
     ):
         result = handler.extract(
             fake_rar,
@@ -1080,11 +1072,10 @@ def test_extract_rar_preflight_single_file_blocks_cli_extraction(tmp_path):
     extract_dir.mkdir()
 
     with patch(
-        "malscan_worker.extractors.rar_handler.rarfile",
-        SimpleNamespace(
-            RarFile=lambda *a, **k: _FakeRarArchive([_FakeArchiveInfo("huge.bin", 500)], False)
+        "malscan_worker.extractors.rar_handler.rarfile.RarFile",
+        side_effect=lambda *a, **k: _FakeRarArchive(
+            k["info_callback"], [_FakeArchiveInfo("huge.bin", 500)], False
         ),
-        create=True,
     ):
         result = handler.extract(
             fake_rar,
@@ -1099,7 +1090,7 @@ def test_extract_rar_preflight_single_file_blocks_cli_extraction(tmp_path):
 
 
 def test_extract_rar_corrupt_input_is_not_mapped_to_wrong_password(tmp_path):
-    """RAR corruption errors stay as runtime failures."""
+    """A damaged member has incomplete coverage and does not prompt for a password."""
     from malscan_worker.extractors.rar_handler import RarHandler
 
     handler = RarHandler()
@@ -1107,18 +1098,18 @@ def test_extract_rar_corrupt_input_is_not_mapped_to_wrong_password(tmp_path):
     fake_rar.write_bytes(b"Rar!\x1a\x07")
 
     with patch(
-        "malscan_worker.extractors.rar_handler.rarfile",
-        SimpleNamespace(
-            RarFile=lambda *a, **k: _FakeRarArchive(
-                [_FakeArchiveInfo("a.txt", 5)],
-                False,
-                read_error=RuntimeError("Corrupt RAR data"),
-            )
+        "malscan_worker.extractors.rar_handler.rarfile.RarFile",
+        side_effect=lambda *a, **k: _FakeRarArchive(
+            k["info_callback"],
+            [_FakeArchiveInfo("a.txt", 5)],
+            False,
+            read_error=rarfile.BadRarFile("Corrupt RAR data"),
         ),
-        create=True,
     ):
-        with pytest.raises(RuntimeError, match="Corrupt RAR data"):
-            handler.extract(fake_rar, tmp_path / "out", ExtractionLimits(), password="secret")
+        result = handler.extract(fake_rar, tmp_path / "out", ExtractionLimits(), password="secret")
+
+    assert result.warnings == ["rar_invalid_archive"]
+    assert result.files == []
 
 
 def test_extract_rar_streaming_single_file_limit_is_marked_malicious(tmp_path):
@@ -1132,15 +1123,13 @@ def test_extract_rar_streaming_single_file_limit_is_marked_malicious(tmp_path):
     extract_dir.mkdir()
 
     with patch(
-        "malscan_worker.extractors.rar_handler.rarfile",
-        SimpleNamespace(
-            RarFile=lambda *a, **k: _FakeRarArchive(
-                [_FakeArchiveInfo("tiny.bin", 1)],
-                False,
-                file_payloads={"tiny.bin": b"x" * 200},
-            )
+        "malscan_worker.extractors.rar_handler.rarfile.RarFile",
+        side_effect=lambda *a, **k: _FakeRarArchive(
+            k["info_callback"],
+            [_FakeArchiveInfo("tiny.bin", 1)],
+            False,
+            file_payloads={"tiny.bin": b"x" * 200},
         ),
-        create=True,
     ):
         result = handler.extract(
             fake_rar,
@@ -1166,15 +1155,13 @@ def test_extract_rar_streaming_total_limit_is_marked_malicious(tmp_path):
     extract_dir.mkdir()
 
     with patch(
-        "malscan_worker.extractors.rar_handler.rarfile",
-        SimpleNamespace(
-            RarFile=lambda *a, **k: _FakeRarArchive(
-                [_FakeArchiveInfo("tiny.bin", 1)],
-                False,
-                file_payloads={"tiny.bin": b"x" * 200},
-            )
+        "malscan_worker.extractors.rar_handler.rarfile.RarFile",
+        side_effect=lambda *a, **k: _FakeRarArchive(
+            k["info_callback"],
+            [_FakeArchiveInfo("tiny.bin", 1)],
+            False,
+            file_payloads={"tiny.bin": b"x" * 200},
         ),
-        create=True,
     ):
         result = handler.extract(
             fake_rar,
@@ -1205,6 +1192,19 @@ class _FakeNeedsPasswordArchive:
 
 
 class _FakeArchiveInfo:
+    file_redir = None
+    host_os = rarfile.RAR_OS_UNIX
+    mode = 0o100644
+
+    def is_file(self):
+        return True
+
+    def is_dir(self):
+        return False
+
+    def needs_password(self):
+        return False
+
     def __init__(self, filename, uncompressed):
         self.filename = filename
         self.uncompressed = uncompressed
@@ -1251,21 +1251,34 @@ class _FakeSevenZipArchive(_FakeNeedsPasswordArchive):
 
 class _FakeRarArchive(_FakeNeedsPasswordArchive):
     def __init__(
-        self, members, needs_password, file_payloads=None, password_error=None, read_error=None
+        self,
+        info_callback,
+        members,
+        needs_password,
+        file_payloads=None,
+        password_error=None,
+        read_error=None,
     ):
         super().__init__(needs_password, password_error=password_error)
+        info_callback(SimpleNamespace(type=rarfile.RAR_BLOCK_MAIN))
         self._members = members
         self._file_payloads = file_payloads or {}
         self._read_error = read_error
+
+    def setpassword(self, pwd):
+        pass
+
+    def strerror(self):
+        return None
 
     def infolist(self):
         return self._members
 
     def open(self, member, pwd=None):
         if self._password_error == "required":
-            raise _FakePasswordRequiredError("password required")
+            raise rarfile.PasswordRequired()
         if self._password_error == "wrong":
-            raise _FakeRarWrongPasswordError("wrong password")
+            raise rarfile.RarWrongPassword()
         if self._read_error is not None:
             raise self._read_error
         return _FakeBinaryStream(self._file_payloads[member.filename])
@@ -1291,8 +1304,4 @@ class _FakeBinaryStream:
 
 
 class _FakePasswordRequiredError(Exception):
-    pass
-
-
-class _FakeRarWrongPasswordError(Exception):
     pass

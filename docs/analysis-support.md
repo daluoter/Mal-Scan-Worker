@@ -12,9 +12,9 @@
 | PDF | pages、metadata、actions／JavaScript、forms 及啟發式；F-03 已補強宣告範圍內的 EmbeddedFiles 名稱樹、catalog／page AF 與 FileAttachment annotation 的實際附件提取；解密後衍生子檔重新掃描 | `pypdf`／AES crypto backend；使用者提供的密碼可補交並從 checkpoint 續跑；RC4-40、AES-128、AES-256 R5／R6 有固定 fixture | 輸入上限 50 MiB；等待密碼、不支援加密、解析／資源限制保留未完成原因。`EFF != StmF`、stream 的 `/Filter /Crypt` override（含 `/Name /Identity`）或 `/EncryptMetadata=false` 目前不支援；建立明文子檔前回報 unavailable／partial，不建立子檔或反覆要求錯誤密碼。原始加密檔與解密子檔分開；F-03 程式／本機驗證完成，正式 smoke 另列 F-11。附件 filter 限無 filter 或單一 Flate、predictor 1；其他保留 partial。詳見[附件邊界](document-embedded.md)及 [PDF 密碼流程](pdf-password.md) |
 | Windows LNK | 目標／參數等結構與啟發式 | `LnkParse3` | 不解析所有 shell extension，不執行捷徑 |
 | Scripts | 支援副檔名與語法模式的指標、去混淆、IOC、啟發式 | 相應 Python 分析器 | 不執行 scripts；解碼候選不代表已完整還原程式 |
-| ZIP | 逐檔 streaming 解壓、來源檔案樹、遞迴分析 | ZIP 傳統密碼；AES fallback 需要 `pyzipper` | 以實際 extractor 回應判斷加密方式可用性；不支援的方法或損壞內容要留下未完成原因 |
-| 7z | bounded streaming writer、逐出現位置的子檔與遞迴分析 | `py7zr` 0.22；支援庫可處理的密碼／加密 headers | bounded writer 使用版本限定的 compatibility bridge；未知版本回報 unavailable，不能偷偷改用無界解壓 |
-| RAR | 逐檔 streaming 解壓與遞迴分析 | `rarfile` 及可用的外部解壓器，例如 `unrar`／`unar`／`bsdtar` | 可處理的 RAR／加密版本依外部工具而定；缺工具或損壞檔案不能當成乾淨 |
+| ZIP | 逐檔 streaming 解壓、來源檔案樹、遞迴分析 | 傳統 ZIP 密碼，AES 需要 `pyzipper` | 個別成員 CRC／完整性檢查失敗時記錄位置，可讀的同層檔案繼續掃描。整份目錄截斷時，解壓階段為 `partial` |
+| 7z | bounded streaming writer、逐出現位置的子檔與遞迴分析 | `py7zr` 0.22；支援庫可處理的密碼／加密 headers | 支援的寫入介面限定於 `py7zr` 0.22 系列。格式損壞或工具不可用時保留未完成原因。加密標頭解碼失敗時，解壓器可能無法區分密碼錯誤與資料損壞 |
+| RAR | 逐檔 streaming 解壓與遞迴分析 | `rarfile` 可直接讀取未壓縮的 stored 成員。需要解碼的成員由外部工具處理，本機已核對 `unar` | 已測 RAR3／RAR5 固實壓縮和指定的 RAR5 加密案例。缺少解壓器時仍保留可讀成員，加密資料的失敗原因無法判定時記為未完成 |
 | TAR、gzip、bzip2 | TAR 常規檔、gzip／bzip2 單一展開檔的 streaming 提取，再進遞迴分析 | Python 標準庫；無密碼參數 | symlink／special entries 不作可執行檔提取；`.tar.gz` 等透過多層子檔分析 |
 | ISO | 格式辨識 | — | handler 尚為 stub，回報不支援，沒有 ISO 提取能力 |
 | ELF、Mach-O、郵件、APK 等 | 通用階段仍可適用 | — | 尚無宣告完整的專用深度分析／子檔提取能力 |
@@ -25,7 +25,7 @@ EICAR 及 Office 嵌入 PDF 仍因公司端防毒／站台月額度限制待驗�
 Office `embedded_extraction` 與子檔 stage coverage 應同時核對。來源 aliases 與各 occurrence 保留來源關係，
 不能只由附件描述或 `analysis_state=submitted` 判斷已掃描。詳見[文件附件說明](document-embedded.md)。
 
-已加入的 budget 驗收包含真實 ZIP／7z 提取、7z encrypted headers 密碼恢復、同名不同內容來源保留、巢狀 ZIP 共享累計 bytes、並發 reservation、retry high-water idempotency、PostgreSQL row-lock 累計，以及 timeout／取消後 parser 和外部 helper 停止寫入。RAR 的外部工具與所有加密變種、其他格式的全面相容性，仍需各自的實際 fixture 驗收。
+已加入的 budget 驗收包含真實 ZIP／7z 提取、7z encrypted headers 密碼恢復、同名不同內容來源保留、巢狀 ZIP 共享累計 bytes、並發 reservation、retry high-water idempotency、PostgreSQL row-lock 累計，以及 timeout／取消後 parser 和外部 helper 停止寫入。F-04 已在本機以指定 RAR 樣本核對解壓內容，其他外部工具及加密變種仍待逐案驗證。 [F-04 本機驗收](static-quality.md#f-04-壓縮檔驗收)
 
 2026-10-17 的第二批品質 corpus 新增 3 個 PE、5 個 OOXML、4 個 PDF 對照，已包含在 32／32 真實引擎通過案例中。
 正常 PE 無 overlay 的回傳值已修正；OOXML 即使被辨識成 ZIP 仍進入 Office 分析，

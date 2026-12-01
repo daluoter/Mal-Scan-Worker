@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { apiClient, Report } from '../api/client'
+import ArchiveExtractionPanel from '../components/report/ArchiveExtractionPanel'
 import ArtifactTreePanel from '../components/report/ArtifactTreePanel'
 import AntivirusPanel from '../components/report/AntivirusPanel'
 import YaraRulesPanel from '../components/report/YaraRulesPanel'
@@ -142,7 +143,6 @@ export default function ReportPage() {
     const avCompleted = stageCompleted(report, 'clamav')
     const iocCompleted = stageCompleted(report, 'ioc-extract')
     const yaraCompleted = stageCompleted(report, 'yara')
-    const archiveCompleted = stageCompleted(report, 'archive-extract')
     const downloadReport = () => {
         const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
         const anchor = document.createElement('a')
@@ -195,42 +195,7 @@ export default function ReportPage() {
             <EvidenceTimelinePanel explainability={report.explainability} />
             <FailureDiagnosticsPanel explainability={report.explainability} />
 
-            {/* Archive Extraction Info (If present) */}
-            {report.results.archive_extract && report.results.archive_extract.archive_type && (
-                <div className="glass-card p-6 mb-4 border-l-4 border-neon-cyan">
-                    <h2 className="text-lg font-bold mb-4 text-neon-cyan flex items-center gap-2">
-                        <span>📦 解壓縮資訊</span>
-                        <span className="text-xs px-2 py-0.5 rounded bg-neon-cyan/10 border border-neon-cyan/30 uppercase">
-                            {report.results.archive_extract.archive_type}
-                        </span>
-                    </h2>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 font-mono text-sm">
-                        <div>
-                            <p className="text-slate-400 mb-1">檔案數量</p>
-                            <p className="text-white text-lg font-bold">{report.results.archive_extract.extracted_count}</p>
-                        </div>
-                        <div>
-                            <p className="text-slate-400 mb-1">子工作數</p>
-                            <p className="text-neon-cyan text-lg font-bold">{report.results.archive_extract.sub_jobs_created}</p>
-                        </div>
-                        <div>
-                            <p className="text-slate-400 mb-1">解壓後大小</p>
-                            <p className="text-white text-lg font-bold">{(report.results.archive_extract.total_extracted_bytes / 1024).toFixed(1)} KB</p>
-                        </div>
-                        <div>
-                            <p className="text-slate-400 mb-1">解壓狀態</p>
-                            <p className={report.results.archive_extract.malicious ? 'text-alert-red text-lg font-bold' : archiveCompleted ? 'text-matrix-green text-lg font-bold' : 'text-caution-yellow text-lg font-bold'}>
-                                {report.results.archive_extract.malicious ? '⚠️ 警示' : archiveCompleted ? '已完成解壓階段' : '尚未完成'}
-                            </p>
-                        </div>
-                    </div>
-                    {report.results.archive_extract.reason && (
-                        <p className="mt-4 text-xs text-caution-yellow italic">
-                            說明：{localizeReportText(report.results.archive_extract.reason)}
-                        </p>
-                    )}
-                </div>
-            )}
+            <ArchiveExtractionPanel report={report} />
 
             {/* Archive Extraction Failure Banner */}
             {report.results.archive_extract?.extraction_failed && (

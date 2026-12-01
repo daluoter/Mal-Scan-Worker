@@ -8,6 +8,8 @@
 
 ## 目前里程碑
 
+**2026-12-01 F-04 壓縮檔分析通過本機驗收。** 損壞 ZIP 的可讀子檔會繼續掃描，報告會指出哪一項解壓失敗。七個固定 ZIP／7z 案例通過原生引擎測試，另已驗證兩種加密樣本的密碼續跑及選定 RAR3／RAR5 樣本。下一步在正式 Demo 核對執行映像、報告與畫面。 [F-04 案例與驗收條件](docs/static-quality.md#f-04-壓縮檔驗收)
+
 **2026-11-29 Q-05 預設 YARA 規則包通過正式 Demo 驗收。** 良性文字樣本的唯一一次執行使用了預期的候選映像。報告與正式頁面顯示規則集 `malscan-bundled-basic` 版本 `1.1.0`，共 5 檔／15 條。唯一命中 `network_iocs` 為資訊觀察，風險 0 分。維護者確認規則均為專案自編，授權欄位維持 `NOASSERTION`。逐檔停用已於本機驗證。 [驗收摘要](docs/milestones/2026-11-29-q05-yara-cloud-acceptance.json) · [規則維護手冊](docs/yara-rule-maintenance.md) · [進度清單](docs/project-status.md)
 
 **2026-11-20：3 個保存的 GCS 建置來源均通過到期後缺席驗證。** 滿七天後的精確 generation 查詢皆回傳 `404`，設定與私人基準核對一致。接續核對 11/14 清理前後的逐日儲存 SKU。 [本次驗收](docs/milestones/2026-11-20-build-source-expiry-acceptance.json) · [費用觀察](docs/automatic-update-storage-observation.md#3-容量與費用觀察)

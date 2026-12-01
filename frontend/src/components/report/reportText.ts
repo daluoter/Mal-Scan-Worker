@@ -103,6 +103,20 @@ const diagnosticCodeMap: Record<string, string> = {
     max_depth_reached: '分析深度已達上限',
     unsupported_format: '格式不受支援',
     extraction_failed: '解壓失敗',
+    corrupt_zip_archive: 'ZIP 檔案結構損壞，無法解壓。',
+    corrupt_zip_member: 'ZIP 內有檔案損壞，已略過該檔案。',
+    zip_unsupported_method: '目前的解壓工具不支援這個 ZIP 壓縮或加密方法。',
+    zip_extraction_failed: 'ZIP 解壓失敗。',
+    zip_aes_decoder_unavailable: '目前缺少讀取 AES 加密 ZIP 所需的工具。',
+    corrupt_7z_archive: '7z 檔案損壞，無法完整解壓。',
+    unsupported_7z_codec: '目前的解壓工具不支援這個 7z 壓縮方法。',
+    sevenz_decoder_unavailable: '解壓所需的 7z 工具無法使用。',
+    bounded_7z_writer_unavailable: '目前的 7z 工具無法在解壓限制內寫出檔案。',
+    rar_invalid_archive: 'RAR 檔案損壞或格式無效，無法完整解壓。',
+    rar_decoder_unavailable: '解壓所需的 RAR 工具無法使用。',
+    rar_unsupported_member: 'RAR 內有項目超出目前解壓工具的支援範圍。',
+    rar_encrypted_data_unreadable: '無法讀取 RAR 加密內容，無法確認原因。',
+    rar_decoder_failed: 'RAR 解壓工具執行失敗。',
     descendant_rollup_without_local_confirmation: '僅由子層風險抬升',
     no_rules: '未配置規則，未執行規則掃描',
     rules_unavailable: '規則無法使用',
@@ -251,6 +265,9 @@ export function localizeReportText(value: string | null | undefined): string {
     }
 
     const trimmed = value.trim()
+
+    const depthLimit = trimmed.match(/^Max depth (\d+) reached$/)
+    if (depthLimit) return `已達解壓深度上限（${depthLimit[1]} 層），內層檔案未解壓。`
 
     if (directTextMap[trimmed]) {
         return directTextMap[trimmed]
