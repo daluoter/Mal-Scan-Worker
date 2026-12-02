@@ -1,6 +1,6 @@
 # 靜態分析品質基準
 
-更新日期：2026-11-24（Asia/Taipei）。目標是讓偵測結果、分析範圍與子檔案證據可以重現及核對。
+更新日期：2026-12-02（Asia/Taipei）。目標是讓偵測結果、分析範圍與子檔案證據可以重現及核對。
 
 Q-06 本批修正 `office-embedded-pdf` 的三個 XML 子檔各加 4 分的問題。啟發式選出的 XOR 金鑰 `0x00` 會逐位元組保留原文，原本卻因 XML 命名空間含網址而被列為解碼證據。解碼器現在只嘗試非零金鑰。
 以原始 DOCX 的固定子檔重跑去混淆、IOC 與報告評分，`[Content_Types].xml`、`_rels/.rels`、`word/_rels/document.xml.rels` 皆移除多出的 XOR 分數，原始網址及其來源仍可查閱。真正以非零金鑰編碼的網址仍可還原，並保留來源、金鑰及既有 4 分。純文字對照也保留完整網址，移除了先前由零金鑰重複列出的網址網域。
@@ -195,7 +195,7 @@ poetry run pytest -q tests/test_archive_quality.py tests/test_zip_member_coverag
   tests/test_sevenz_member_coverage.py tests/test_rar_compatibility.py
 ```
 
-**正式 Demo 待驗收。** 依手冊發布 Worker 和報告頁後，先以 `mixed.zip` 核對 Cloud Run 執行映像與候選版本，再比對下載的 JSON 與正式頁面。畫面應在壓縮檔結果中列出第 2 項失敗，來源樹應能分別開啟 `a-before.txt` 和 `c-after.txt` 的掃描結果。其餘案例依上表逐項記錄上傳、等待密碼或深度限制等實際結果。 [正式 Demo 部署步驟](deploy-f04-archives.md) · [專案進度](project-status.md)
+**2026-12-02，`mixed.zip` 通過正式 Demo 驗收。** 根工作已完成，靜態及批次分析標記為 `partial`。報告與畫面均列出第 2 項 `b-damaged.txt` 的失敗，操作者可開啟兩個可讀子檔。其餘壓縮檔案例的本機結果見上表。 [正式驗收紀錄](milestones/2026-12-02-f04-archive-cloud-acceptance.json) · [正式 Demo 部署步驟](deploy-f04-archives.md)
 
 ## PDF 密碼流程的獨立驗收
 

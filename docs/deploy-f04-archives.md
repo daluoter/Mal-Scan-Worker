@@ -363,6 +363,8 @@ Cloud Shell 的 `$HOME` 保存本批檢查點和固定版程式碼。以下只�
 
 ## 6. 上傳一次 mixed.zip 驗收
 
+2026-12-02 已完成本節驗收。正式報告、候選映像及操作者核對的畫面都符合下方條件。 [正式驗收紀錄](milestones/2026-12-02-f04-archive-cloud-acceptance.json)
+
 確認第 4 節的新來源心跳及第 5 節的正式 Pages 都已核對，再使用一次 Demo 上傳額度。於 Cloud Shell 執行下段，從固定版本的品質樣本產生 398 bytes 的良性 ZIP，瀏覽器會下載 `mixed.zip`。若下載提示未顯示，可用 Cloud Shell 的「下載檔案」選單，輸入指令印出的完整路徑。
 
 ```bash

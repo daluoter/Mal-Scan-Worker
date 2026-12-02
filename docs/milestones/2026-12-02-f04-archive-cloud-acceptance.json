@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "observed_date_taipei": "2026-12-02",
+  "checklist_id": "F-04",
+  "scope": "Production mixed ZIP with a damaged middle member",
+  "application_commit": "1c3bcd4aefbe52671538b2d1e14ccfba6220471d",
+  "sample_profile": "zip-bad-crc",
+  "report": {
+    "source": "operator-provided root report",
+    "filename": "mixed.zip",
+    "size_bytes": 398,
+    "sha256_matched_fixture": true,
+    "job_status": "done",
+    "report_complete": true,
+    "static_status": "partial",
+    "batch_status": "partial",
+    "extracted_count": 2,
+    "total_extracted_bytes": 51,
+    "failed_members": [
+      {
+        "occurrence_index": 1,
+        "origin_path": "b-damaged.txt",
+        "reason": "corrupt_zip_member"
+      }
+    ],
+    "scanned_children": [
+      {
+        "filename": "a-before.txt",
+        "member_index": 0,
+        "size_bytes": 26,
+        "sha256_matched_fixture": true,
+        "static_status": "complete",
+        "clamav": "ok",
+        "yara": "ok"
+      },
+      {
+        "filename": "c-after.txt",
+        "member_index": 2,
+        "size_bytes": 25,
+        "sha256_matched_fixture": true,
+        "static_status": "complete",
+        "clamav": "ok",
+        "yara": "ok"
+      }
+    ]
+  },
+  "execution_image_comparison": {
+    "source": "operator-provided read-only correlation for the report root",
+    "linked_executions": 1,
+    "matching_executions": 1,
+    "all_execution_images_match_candidate": true
+  },
+  "pages": {
+    "production_listing_source": "1c3bcd4",
+    "production_branch": "main",
+    "production_and_deployment_urls_serve_pinned_js_and_css": true,
+    "report_view": {
+      "source": "explicit operator confirmation",
+      "damaged_second_item_displayed": true,
+      "both_readable_child_reports_opened": true
+    },
+    "verified_assets": {
+      "observed_at": "2026-12-02T03:15:54Z",
+      "js_sha256": "39d32b86ae43a4723822445b15635de242693d107bcd08b08977bed282833d00",
+      "css_sha256": "b654044649660b5af397ef8621515be4d9daf462b515b73880314c313e8994fa"
+    }
+  },
+  "updater": {
+    "post_activation_heartbeat": "awaiting_updated_status"
+  },
+  "checklist_status": "completed_for_this_production_sample"
+}
