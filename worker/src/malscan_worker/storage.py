@@ -17,6 +17,7 @@ from tenacity import (
 )
 
 from malscan_worker.config import get_settings
+from malscan_worker.utils.input_path import analysis_input_name
 
 log = structlog.get_logger()
 settings = get_settings()
@@ -54,7 +55,7 @@ def get_minio_client() -> Minio:
     retry=retry_if_exception_type(Exception),
     reraise=True,
 )
-def _download_file_sync(key: str, dest_dir: Path) -> Path:
+def _download_file_sync(key: str, dest_dir: Path, original_filename: str) -> Path:
     """Synchronous file download from MinIO with retry.
 
     Uses exponential backoff retry strategy:
@@ -64,7 +65,8 @@ def _download_file_sync(key: str, dest_dir: Path) -> Path:
 
     Args:
         key: Storage key (SHA256 hash).
-        dest_dir: Destination directory.
+        dest_dir: Isolated destination directory for this job.
+        original_filename: Reported filename used only for its extension.
 
     Returns:
         Path to the downloaded file.
@@ -79,7 +81,7 @@ def _download_file_sync(key: str, dest_dir: Path) -> Path:
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     # Download file
-    dest_path = dest_dir / f"{key}.bin"
+    dest_path = dest_dir / analysis_input_name(original_filename)
     client.fget_object(
         bucket_name=bucket,
         object_name=key,
@@ -96,12 +98,13 @@ def _download_file_sync(key: str, dest_dir: Path) -> Path:
     return dest_path
 
 
-async def download_file(key: str, dest_dir: Path) -> Path:
+async def download_file(key: str, dest_dir: Path, original_filename: str = "") -> Path:
     """Download file from MinIO asynchronously.
 
     Args:
         key: Storage key (typically SHA256 hash).
-        dest_dir: Destination directory.
+        dest_dir: Isolated destination directory for this job.
+        original_filename: Reported filename used only for its extension.
 
     Returns:
         Path to the downloaded file.
@@ -112,5 +115,5 @@ async def download_file(key: str, dest_dir: Path) -> Path:
     loop = asyncio.get_event_loop()
     return await loop.run_in_executor(
         _executor,
-        partial(_download_file_sync, key, dest_dir),
+        partial(_download_file_sync, key, dest_dir, original_filename),
     )

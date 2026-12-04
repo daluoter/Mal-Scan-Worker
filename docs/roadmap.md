@@ -1,6 +1,6 @@
 # Mal-Scan-Worker v2 後續路線圖
 
-更新日期：2026-12-02（Asia/Taipei）。起點是[首筆雲端 demo 成功里程碑](milestones/2026-10-15-cloud-demo.md)。優先目標是讓使用者取得可信、詳盡且可追溯的靜態分析報告；低成本雲端用來展示，自架動態分析保留為可選擴充。
+更新日期：2026-12-04（Asia/Taipei）。起點是[首筆雲端 demo 成功里程碑](milestones/2026-10-15-cloud-demo.md)。優先目標是讓使用者取得可信、詳盡且可追溯的靜態分析報告；低成本雲端用來展示，自架動態分析保留為可選擴充。
 
 所有計畫項目的固定 ID、完成／進行中／待辦狀態與完成條件集中在[專案進度清單](project-status.md)。
 每批開發、驗證或部署都要同步更新該清單；下文保留各階段的目標與排序。
@@ -26,7 +26,7 @@ P0-12 的[自動簽章病毒庫更新](automatic-database-updates.md)已安裝�
 每 12 小時檢查，daily 達三天才建置，每 UTC 日最多一次、每月最多 12 次新候選意圖，自動持有版本上限四個。
 啟用心跳、Monitoring、告警收信、一次排程更新、同候選中斷／重連復原與舊映像刪除已通過所列限定驗收；維護不執行分析 Job，不消耗 demo 掃描額度。GCS 保留設定及三個來源物件的私人初始基準已取得；11/14 又接受第一個到期 generation 404 的[限定案例](milestones/2026-11-14-build-source-expiry-acceptance.json)，11/16 的[等待結果](milestones/2026-11-16-build-source-expiry-followup.json)保留為歷史，11/17 確認當時符合年齡的兩筆皆為 404。11/19 第三筆符合年齡且仍為 `200`，11/20 三筆皆為 `404`，完成本批到期缺席驗證。
 接著依序確認來源物件到期（P0-07／P0-12），同時核對 TWD 專案／SKU 的容量與費用（P0-14／P0-15）；之後做 DO 工作登記清理（P0-06）、新 root 的 R2 到期證據（P0-18）及真實回退（P0-11）。不把映像已刪除當成費用歸零。提交與公開防護見[操作說明](publication-security.md)。
-11/23 Q-06 的 Office XML 弱 XOR 修正已通過限定雲端驗收。11/29 Q-05 預設 YARA 規則包通過正式 Demo 驗收。12/2 F-04 的損壞 ZIP 已完成正式 Demo 的執行映像、報告與畫面核對。接下來依序處理 F-05 PE／LNK／scripts、效能與介面，最後做自架動態分析。 [Office XOR 驗收](milestones/2026-11-23-office-xor-cloud-acceptance.json) · [Q-05 驗收](milestones/2026-11-29-q05-yara-cloud-acceptance.json) · [F-04 正式驗收](milestones/2026-12-02-f04-archive-cloud-acceptance.json) · [壓縮檔本機案例](static-quality.md#f-04-壓縮檔驗收)
+11/23 Q-06 的 Office XML 弱 XOR 修正已通過限定雲端驗收。11/29 Q-05 預設 YARA 規則包通過正式 Demo 驗收。12/2 F-04 的損壞 ZIP 已完成正式 Demo 的執行映像、報告與畫面核對。12/3 F-05 已完成 PE、捷徑與腳本的本機十案驗收。下一步是正式 Demo 的掃描 Worker、報告頁部署與驗收，再處理效能與排隊體驗。 [Office XOR 驗收](milestones/2026-11-23-office-xor-cloud-acceptance.json) · [Q-05 驗收](milestones/2026-11-29-q05-yara-cloud-acceptance.json) · [F-04 正式驗收](milestones/2026-12-02-f04-archive-cloud-acceptance.json) · [壓縮檔本機案例](static-quality.md#f-04-壓縮檔驗收)
 
 第一項的本輪核心雲端驗收已完成：巢狀 ZIP、不同密碼 ZIP／7z、20 MB 宣告範圍、
 人工病毒庫映像切換、新映像執行關聯、四個工作共 28 個 R2 前綴清理與到期撤權，

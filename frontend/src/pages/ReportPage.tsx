@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { apiClient, Report } from '../api/client'
+import FormatEvidencePanel from '../components/report/FormatEvidencePanel'
 import ArchiveExtractionPanel from '../components/report/ArchiveExtractionPanel'
 import ArtifactTreePanel from '../components/report/ArtifactTreePanel'
 import AntivirusPanel from '../components/report/AntivirusPanel'
@@ -195,6 +196,7 @@ export default function ReportPage() {
             <EvidenceTimelinePanel explainability={report.explainability} />
             <FailureDiagnosticsPanel explainability={report.explainability} />
 
+            <FormatEvidencePanel format={report.results.format_analysis} childNodes={report.artifact_tree?.children} />
             <ArchiveExtractionPanel report={report} />
 
             {/* Archive Extraction Failure Banner */}

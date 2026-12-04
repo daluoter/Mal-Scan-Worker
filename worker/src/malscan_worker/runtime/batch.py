@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import fcntl
 import json
-import re
 import shutil
 import tempfile
 from collections.abc import Awaitable, Callable
@@ -35,6 +34,7 @@ from malscan_worker.runtime.manifest import AnalysisManifest, file_identity
 from malscan_worker.runtime.ports import ObjectStore
 from malscan_worker.runtime.store import LocalObjectStore, atomic_json
 from malscan_worker.stages.base import StageContext, StageResult
+from malscan_worker.utils.input_path import analysis_input_name
 
 
 def _stage_document(result: StageResult) -> dict[str, Any]:
@@ -379,13 +379,9 @@ class RootBatchRunner:
         artifact_id = artifact["artifact_id"]
         work = self.state_dir / "work" / artifact_id
         work.mkdir(parents=True, exist_ok=True, mode=0o700)
-        # Analyzer detection may use the original extension (not only magic).
-        suffix = Path(artifact["original_filename"]).suffix
-        if not re.fullmatch(r"\.[a-zA-Z0-9]{1,16}", suffix):
-            suffix = ".bin"
         path = await self.result_store.fetch(
             artifact["storage_key"],
-            work / f"input{suffix}",
+            work / analysis_input_name(artifact["original_filename"]),
             sha256=artifact["sha256"],
             size=artifact["size"],
         )

@@ -980,7 +980,9 @@ async def run_pipeline(job_data: dict[str, Any]) -> dict[str, Any]:
     try:
         # Download file from MinIO
         try:
-            file_path = await download_file(storage_key, work_dir)
+            file_path = await download_file(
+                storage_key, work_dir, job_data.get("original_filename", "")
+            )
             log.info("file_downloaded", job_id=job_id, file_path=str(file_path))
         except Exception as e:
             log.error("file_download_failed", job_id=job_id, storage_key=storage_key, error=str(e))

@@ -155,7 +155,7 @@ async def test_real_pe_size_limit_is_reported_without_loading_large_file(tmp_pat
     result = await FormatAnalysisStage().execute(_context(path))
     assert result.status == "partial"
     assert result.findings["analyzer"] == "pe"
-    assert result.findings["features"] == {}
+    assert result.findings["features"] == {"resource_limited": True}
     assert result.findings["errors"] == ["PE analysis skipped: file exceeds 100MB limit"]
     assert "100MB limit" in result.findings["reason"]
 

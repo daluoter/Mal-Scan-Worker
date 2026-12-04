@@ -51,6 +51,8 @@ class AnalyzerResult:
     heuristics: list[HeuristicHit] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     extracted_artifacts: list[AnalyzerArtifact] = field(default_factory=list)
+    # Transient bytes aligned with script_derivation.items, consumed by the format stage.
+    derived_payloads: list[bytes] = field(default_factory=list, repr=False)
 
 
 class FormatAnalyzer(ABC):

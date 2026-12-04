@@ -7,11 +7,11 @@
 | 格式 | 目前分析／提取能力 | 密碼與依賴 | 主要限制 |
 | --- | --- | --- | --- |
 | 一般檔案 | 檔案型別／hash、ClamAV、YARA、IOC、去混淆候選 | 需要可用的 ClamAV 和 YARA 規則 | 沒有專用格式分析器，不代表其他階段沒有分析；無規則／工具失敗不能當成已掃描未命中 |
-| Windows PE | headers、imports／exports、sections、entropy、resources、TLS、debug、overlay、packer clues 與啟發式 | `pefile` | 100 MiB 處理上限；overlay／resources 結構偵測不等於將所有內容提取為遞迴子檔；沒有程式執行或保證完整反編譯 |
+| Windows PE | 檢查標頭、匯入／匯出、區段、TLS 與 debug。資源記錄類型、名稱、語言、RVA 與檔案位置。資源及區段尾端資料（overlay）附實際讀取長度與 SHA-256 | `pefile` 與有上限的資源讀取 | 輸入上限 100 MiB。讀到部分內容時，雜湊只涵蓋已讀範圍。檔頭特徵與熵值是靜態線索 |
 | Office OLE／OOXML／RTF | 巨集、外部關聯、DDE／Equation Editor 等跡象；F-03 已補強宣告範圍內的 OOXML 任意副檔名嵌入檔／內部 package 或 oleObject target、OLE native／Package payload 與遞迴子檔；限定現代加密 OOXML 補交密碼後產生另行掃描的明文子檔 | `oletools`；解密明確固定 `msoffcrypto-tool==6.0.0`，原 lock 中既有 101 個依賴版本不變 | 固定加密 fixture 為 Agile AES-256、Standard AES-128，含 DOCX／XLSX／PPTX 與 DOCM／XLSM／PPTM；其餘可接受 header 與本機案例覆蓋分開看待。舊式 DOC／XLS／PPT 加密、IRM、其他演算法不支援；損壞、metadata／預算限制或 VBA 來源不可解析仍為 partial。見 [Office 密碼流程](office-password.md)；Office 雲端驗收 F-10 完成限定的 DOCX／ZIP 案例，不擴大為其他格式相容性 |
 | PDF | pages、metadata、actions／JavaScript、forms 及啟發式；F-03 已補強宣告範圍內的 EmbeddedFiles 名稱樹、catalog／page AF 與 FileAttachment annotation 的實際附件提取；解密後衍生子檔重新掃描 | `pypdf`／AES crypto backend；使用者提供的密碼可補交並從 checkpoint 續跑；RC4-40、AES-128、AES-256 R5／R6 有固定 fixture | 輸入上限 50 MiB；等待密碼、不支援加密、解析／資源限制保留未完成原因。`EFF != StmF`、stream 的 `/Filter /Crypt` override（含 `/Name /Identity`）或 `/EncryptMetadata=false` 目前不支援；建立明文子檔前回報 unavailable／partial，不建立子檔或反覆要求錯誤密碼。原始加密檔與解密子檔分開；F-03 程式／本機驗證完成，正式 smoke 另列 F-11。附件 filter 限無 filter 或單一 Flate、predictor 1；其他保留 partial。詳見[附件邊界](document-embedded.md)及 [PDF 密碼流程](pdf-password.md) |
-| Windows LNK | 目標／參數等結構與啟發式 | `LnkParse3` | 不解析所有 shell extension，不執行捷徑 |
-| Scripts | 支援副檔名與語法模式的指標、去混淆、IOC、啟發式 | 相應 Python 分析器 | 不執行 scripts；解碼候選不代表已完整還原程式 |
+| Windows LNK | 讀取捷徑內記載的目標、參數與工作目錄，記錄欄位所屬結構及檔案內的位置。截斷時保留可讀欄位與原因 | Shell Link 結構解析、`LnkParse3` | 輸入上限 10 MiB。顯示檔內路徑，實際目標是否存在、是否可連線及開啟後的行為均屬執行時資訊 |
+| Scripts | 支援的腳本保留啟發式及 IOC。在限定語法內，JavaScript 的 `atob` 與 PowerShell 的 `[Convert]::FromBase64String` 常值可產生子檔，逐筆記錄原始位置及父子 SHA-256 | Python 靜態解碼、共用子檔掃描流程 | 支援範圍為 UTF-8 及帶 BOM 的 UTF-16，單行常值呼叫與簡單賦值。變數、串接與混合語法會限制推導。每份來源最多檢查 1 MiB、產生 8 檔、每檔 64 KiB、合計 256 KiB，並受根工作的剩餘預算及深度限制 |
 | ZIP | 逐檔 streaming 解壓、來源檔案樹、遞迴分析 | 傳統 ZIP 密碼，AES 需要 `pyzipper` | 個別成員 CRC／完整性檢查失敗時記錄位置，可讀的同層檔案繼續掃描。整份目錄截斷時，解壓階段為 `partial` |
 | 7z | bounded streaming writer、逐出現位置的子檔與遞迴分析 | `py7zr` 0.22；支援庫可處理的密碼／加密 headers | 支援的寫入介面限定於 `py7zr` 0.22 系列。格式損壞或工具不可用時保留未完成原因。加密標頭解碼失敗時，解壓器可能無法區分密碼錯誤與資料損壞 |
 | RAR | 逐檔 streaming 解壓與遞迴分析 | `rarfile` 可直接讀取未壓縮的 stored 成員。需要解碼的成員由外部工具處理，本機已核對 `unar` | 已測 RAR3／RAR5 固實壓縮和指定的 RAR5 加密案例。缺少解壓器時仍保留可讀成員，加密資料的失敗原因無法判定時記為未完成 |

@@ -14,13 +14,13 @@ from malscan_worker.analyzers.base import (
     FormatAnalyzer,
     JsonValue,
 )
+from malscan_worker.analyzers.script_derivation import MAX_SOURCE_BYTES, derive_literals
 from malscan_worker.heuristics.script import build_script_heuristics
 
 if TYPE_CHECKING:
     from malscan_worker.stages.base import StageContext
 
 
-_MAX_ANALYSIS_BYTES = 1024 * 1024
 _PRINTABLE_THRESHOLD = 0.85
 _UTF16_BOM_LE = b"\xff\xfe"
 _UTF16_BOM_BE = b"\xfe\xff"
@@ -224,22 +224,26 @@ class ScriptAnalyzer(FormatAnalyzer):
 
         try:
             with file_path.open("rb") as handle:
-                raw = handle.read(_MAX_ANALYSIS_BYTES)
+                raw = handle.read(MAX_SOURCE_BYTES + 1)
+                truncated = len(raw) > MAX_SOURCE_BYTES
+                raw = raw[:MAX_SOURCE_BYTES]
         except OSError as exc:
             result.errors.append(f"failed to read script file: {exc}")
             result.features = self._empty_features("unknown", 0)
             return result
 
+        result.features = self._empty_features("unknown", 0)
+        if truncated:
+            result.errors.append("input_byte_limit")
+            result.features["resource_limited"] = True
         decoded = self._decode_text(raw)
         if decoded is None:
             result.errors.append("script analysis skipped: file is not decodable text")
-            result.features = self._empty_features("unknown", 0)
             return result
 
         printable_ratio = self._printable_ratio(decoded)
         if printable_ratio < _PRINTABLE_THRESHOLD:
             result.errors.append("script analysis skipped: file appears to be binary")
-            result.features = self._empty_features("unknown", 0)
             return result
 
         script_type = self._detect_script_type(file_path, decoded)
@@ -281,6 +285,16 @@ class ScriptAnalyzer(FormatAnalyzer):
             encoded_strings=encoded_strings,
         )
 
+        derivation, result.derived_payloads = derive_literals(raw, script_type, truncated)
+        features["script_derivation"] = derivation
+        if derivation["status"] == "partial":
+            reasons = derivation["limitations"]
+            if isinstance(reasons, list):
+                for reason in reasons:
+                    if isinstance(reason, str) and reason not in result.errors:
+                        result.errors.append(reason)
+        if any(reason.endswith("_limit") for reason in result.errors):
+            features["resource_limited"] = True
         result.features = features
         result.indicators = indicators
         result.heuristics = build_script_heuristics(features)

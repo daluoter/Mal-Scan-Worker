@@ -1,3 +1,5 @@
+import { formatEvidenceText } from './formatEvidenceText'
+
 const verdictMap: Record<string, string> = {
     clean: '未發現威脅',
     low: '低風險',
@@ -265,6 +267,10 @@ export function localizeReportText(value: string | null | undefined): string {
     }
 
     const trimmed = value.trim()
+    const formatPrefix = 'Format analysis incomplete: '
+    if (trimmed.startsWith(formatPrefix)) {
+        return `格式分析未完整。 ${trimmed.slice(formatPrefix.length).split('; ').map(formatEvidenceText).join(' ')}`
+    }
 
     const depthLimit = trimmed.match(/^Max depth (\d+) reached$/)
     if (depthLimit) return `已達解壓深度上限（${depthLimit[1]} 層），內層檔案未解壓。`

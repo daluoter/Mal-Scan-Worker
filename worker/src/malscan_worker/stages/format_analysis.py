@@ -8,13 +8,14 @@ from collections.abc import Mapping
 from dataclasses import fields
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import MappingProxyType
 from typing import Any
 
 import structlog
 
 from malscan_worker.analyzers import get_default_analyzer_registry
-from malscan_worker.analyzers.base import AnalyzerArtifact
+from malscan_worker.analyzers.base import AnalyzerArtifact, JsonValue
 from malscan_worker.budget import BudgetExceeded, reservation_key
 from malscan_worker.config import get_settings
 from malscan_worker.db import create_artifact
@@ -86,6 +87,11 @@ class FormatAnalysisStage(Stage):
         decrypted_office = decrypted_document and analysis.analyzer_name == "office"
         artifacts = analysis.extracted_artifacts
         document_outputs = analysis.analyzer_name in {"pdf", "office"}
+        derivation = (
+            analysis.features.get("script_derivation")
+            if analysis.analyzer_name == "script"
+            else None
+        )
         for artifact in artifacts:
             artifact["analysis_state"] = "not_submitted"
         if decrypted_office and (
@@ -102,31 +108,36 @@ class FormatAnalysisStage(Stage):
                 artifacts = []
 
         try:
-            if artifacts and (ctx.job or ctx.analysis_services):
-                try:
-                    (
-                        sub_jobs_created,
-                        artifact_ids,
-                        submit_errors,
-                    ) = await self._submit_artifacts(
-                        ctx,
-                        artifacts,
-                        analysis.analyzer_name or analyzer.name,
-                    )
-                    errors.extend(submit_errors)
-                except Exception as exc:
-                    detail = type(exc).__name__ if document_outputs else str(exc)
-                    log.error(
-                        "format_analysis_artifact_submission_failed",
-                        job_id=ctx.job_id,
-                        error=detail,
-                    )
-                    errors.append(f"artifact submission failed: {detail}")
+            if isinstance(derivation, dict):
+                sub_jobs_created, artifact_ids, submit_errors = await self._submit_script_outputs(
+                    ctx, derivation, analysis.derived_payloads, artifacts
+                )
+                errors.extend(submit_errors)
+            elif artifacts and (ctx.job or ctx.analysis_services):
+                sub_jobs_created, artifact_ids, submit_errors = await self._submit_artifacts(
+                    ctx, artifacts, analysis.analyzer_name or analyzer.name
+                )
+                errors.extend(submit_errors)
+        except Exception as exc:
+            detail = type(exc).__name__ if document_outputs or derivation is not None else str(exc)
+            log.error("format_analysis_artifact_submission_failed", job_id=ctx.job_id, error=detail)
+            errors.append(f"artifact submission failed: {detail}")
+            if isinstance(derivation, dict):
+                # A later I/O error cannot undo an already-persisted sibling.
+                artifact_ids = [art["artifact_id"] for art in artifacts if art.get("artifact_id")]
+                sub_jobs_created = sum(
+                    art.get("analysis_state") == "submitted" for art in artifacts
+                )
         finally:
             if document_outputs:
                 # Submission ports persist bytes before returning; cancellation
                 # and failed submission must also remove local plaintext.
                 self._cleanup_document_outputs(ctx, analysis.extracted_artifacts)
+
+        if isinstance(derivation, dict):
+            self._link_output_rows(derivation.get("items"), artifacts)
+            if len(errors) > analyzer_error_count:
+                derivation["status"] = "partial"
 
         if document_outputs:
             for artifact in artifacts:
@@ -218,24 +229,109 @@ class FormatAnalysisStage(Stage):
                 log.warning("document_output_cleanup_failed", job_id=ctx.job_id)
 
     @staticmethod
-    def _link_embedded_outputs(features: dict[str, Any], artifacts: list[AnalyzerArtifact]) -> None:
-        """Extraction and submission are separate observations, neither implies a scan."""
+    def _link_output_rows(items: object, artifacts: list[AnalyzerArtifact]) -> None:
+        if not isinstance(items, list):
+            return
         by_source = {artifact.get("source"): artifact for artifact in artifacts}
-        embedded = features.get("embedded_extraction", {})
-        groups = [features.get("embedded_files", [])]
-        if isinstance(embedded, dict):
-            groups.append(embedded.get("items", []))
-        for items in groups:
-            if not isinstance(items, list):
+        for item in items:
+            if not isinstance(item, dict):
                 continue
-            for item in items:
+            source = item.get("source")
+            if not isinstance(source, str):
+                continue
+            artifact = by_source.get(source)
+            if artifact is not None:
+                item["analysis_state"] = artifact.get("analysis_state", "not_submitted")
+                if artifact.get("artifact_id"):
+                    item["artifact_id"] = artifact["artifact_id"]
+
+    @classmethod
+    def _link_embedded_outputs(
+        cls, features: dict[str, Any], artifacts: list[AnalyzerArtifact]
+    ) -> None:
+        """Extraction and submission are separate observations, neither implies a scan."""
+        embedded = features.get("embedded_extraction", {})
+        cls._link_output_rows(features.get("embedded_files"), artifacts)
+        if isinstance(embedded, dict):
+            cls._link_output_rows(embedded.get("items"), artifacts)
+
+    async def _submit_script_outputs(
+        self,
+        ctx: StageContext,
+        derivation: dict[str, JsonValue],
+        payloads: list[bytes],
+        artifacts: list[AnalyzerArtifact],
+    ) -> tuple[int, list[str], list[str]]:
+        items = derivation.get("items")
+        if not isinstance(items, list):
+            return 0, [], ["script_output_metadata_mismatch"]
+        sources: set[str] = set()
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            item["analysis_state"] = "not_submitted"
+            item.pop("artifact_id", None)
+            source = item.get("source")
+            if isinstance(source, str) and source:
+                sources.add(source)
+        # Each source range identifies one occurrence in the artifact tree and budget.
+        if len(items) != len(payloads) or len(sources) != len(items) or artifacts:
+            return 0, [], ["script_output_metadata_mismatch"]
+        if not items:
+            return 0, [], []
+        if ctx.skip_artifact_submission or not (ctx.job or ctx.analysis_services):
+            return 0, [], ["script_child_not_submitted"]
+        if depth_error := self._depth_limit(ctx):
+            return 0, [], [depth_error]
+        if ctx.root_budget is None:
+            return 0, [], ["root_budget_unavailable"]
+        assert ctx.file_path is not None
+        errors: list[str] = []
+        with TemporaryDirectory(prefix="script-derived-", dir=ctx.file_path.parent) as directory:
+            for index, (item, payload) in enumerate(zip(items, payloads, strict=True)):
                 if not isinstance(item, dict):
+                    errors.append("script_output_metadata_mismatch")
                     continue
-                artifact = by_source.get(item.get("source"))
-                if artifact is not None:
-                    item["analysis_state"] = artifact.get("analysis_state", "not_submitted")
-                    if artifact.get("artifact_id"):
-                        item["artifact_id"] = artifact["artifact_id"]
+                source, filename = item.get("source"), item.get("filename")
+                digest = hashlib.sha256(payload).hexdigest()
+                if (
+                    not isinstance(source, str)
+                    or not source
+                    or not isinstance(filename, str)
+                    or not filename
+                    or item.get("sha256") != digest
+                    or item.get("size") != len(payload)
+                    or item.get("parent_sha256") != ctx.sha256
+                ):
+                    errors.append("script_output_identity_mismatch")
+                    continue
+                key = reservation_key(ctx.job_id, self.name, source)
+                try:
+                    await ctx.root_budget.reserve(key, 1, len(payload))
+                except BudgetExceeded as exc:
+                    errors.append(exc.reason)
+                    break
+                path = Path(directory) / f"{index}.bin"
+                try:
+                    path.write_bytes(payload)
+                except OSError:
+                    errors.append("script_output_write_failed")
+                    continue
+                artifacts.append(
+                    {
+                        "filename": filename,
+                        "source": source,
+                        "sha256": digest,
+                        "size": len(payload),
+                        "budget_key": key,
+                        "path": str(path),
+                        "analysis_state": "not_submitted",
+                    }
+                )
+            if not artifacts:
+                return 0, [], errors
+            submitted, ids, submit_errors = await self._submit_artifacts(ctx, artifacts, "script")
+            return submitted, ids, [*errors, *submit_errors]
 
     @staticmethod
     def _get_mime(ctx: StageContext) -> str:
@@ -245,16 +341,8 @@ class FormatAnalysisStage(Stage):
                 return str(result.findings.get("mime_type", "")).lower()
         return ""
 
-    async def _submit_artifacts(
-        self,
-        ctx: StageContext,
-        artifacts: list[AnalyzerArtifact],
-        analyzer_name: str,
-    ) -> tuple[int, list[str], list[str]]:
-        """Create artifact records and submit non-duplicate sub-jobs."""
-        if not ctx.job and not ctx.analysis_services:
-            return 0, [], []
-
+    @staticmethod
+    def _depth_limit(ctx: StageContext) -> str | None:
         settings = getattr(ctx, "analysis_settings", None) or get_settings()
         max_depth = getattr(
             ctx.analysis_services, "max_depth", getattr(settings, "max_job_depth", 3)
@@ -267,13 +355,26 @@ class FormatAnalysisStage(Stage):
                 depth=depth,
                 max_depth=max_depth,
             )
-            return 0, [], [f"max depth {max_depth} reached"]
+            return f"max depth {max_depth} reached"
+        return None
+
+    async def _submit_artifacts(
+        self,
+        ctx: StageContext,
+        artifacts: list[AnalyzerArtifact],
+        analyzer_name: str,
+    ) -> tuple[int, list[str], list[str]]:
+        """Create artifact records and submit non-duplicate sub-jobs."""
+        if not ctx.job and not ctx.analysis_services:
+            return 0, [], []
+        if depth_error := self._depth_limit(ctx):
+            return 0, [], [depth_error]
 
         root_artifact_id = ctx.root_artifact_id
         parent_artifact_id = ctx.artifact_id
         root_job_id = ctx.root_job_id or ctx.job_id
         parent_job_id = str(ctx.job.id) if ctx.job else ctx.job_id
-        parent_job_depth = depth
+        parent_job_depth = ctx.job.depth if ctx.job else ctx.depth
         ancestor_hashes = ctx.ancestor_hashes or set()
 
         created_ids: list[str] = []
@@ -301,9 +402,10 @@ class FormatAnalysisStage(Stage):
 
         submitter: InternalJobSubmitter | None = None
 
+        script_output = analyzer_name == "script"
+        verify_output = script_output or analyzer_name in {"pdf", "office"}
         for art in artifacts:
             source = str(art.get("source", ""))
-            document_output = analyzer_name in {"pdf", "office"}
             decrypted_kind = (
                 analyzer_name
                 if analyzer_name in {"pdf", "office"} and source == f"{analyzer_name}-decrypted"
@@ -317,18 +419,19 @@ class FormatAnalysisStage(Stage):
             if not art_path.exists():
                 if decrypted_kind:
                     errors.append(f"decrypted_{decrypted_kind}_output_missing")
+                elif script_output:
+                    errors.append("script_output_missing")
                 continue
 
-            if document_output and (
+            kind = "script" if script_output else "document"
+            if decrypted_kind:
+                kind = f"decrypted_{decrypted_kind}"
+            if verify_output and (
                 not art_path.is_file()
                 or art_path.is_symlink()
                 or (ctx.file_path and art_path.resolve() == ctx.file_path.resolve())
             ):
-                errors.append(
-                    f"decrypted_{decrypted_kind}_output_identity_mismatch"
-                    if decrypted_kind
-                    else "document_output_identity_mismatch"
-                )
+                errors.append(f"{kind}_output_identity_mismatch")
                 continue
 
             file_sha256 = str(art.get("sha256", "")).strip()
@@ -346,18 +449,14 @@ class FormatAnalysisStage(Stage):
                 if decrypted_kind == "office"
                 else "application/octet-stream"
             )
-            if document_output:
+            if verify_output:
                 actual_hash = self._hash_file_sha256(art_path)
                 if (
                     file_sha256 != actual_hash
                     or art.get("size") != file_size
                     or not art.get("sha256")
                 ):
-                    errors.append(
-                        f"decrypted_{decrypted_kind}_output_identity_mismatch"
-                        if decrypted_kind
-                        else "document_output_identity_mismatch"
-                    )
+                    errors.append(f"{kind}_output_identity_mismatch")
                     continue
             if ctx.root_budget:
                 try:
@@ -392,7 +491,9 @@ class FormatAnalysisStage(Stage):
                         archive_type=analyzer_name,
                     )
                 except Exception as exc:
-                    detail = type(exc).__name__ if document_output else str(exc)
+                    detail = type(exc).__name__ if verify_output else str(exc)
+                    if script_output:
+                        art["analysis_state"] = "submission_failed"
                     errors.append(f"artifact submission failed: {detail}")
                     continue
                 if child:
@@ -404,32 +505,42 @@ class FormatAnalysisStage(Stage):
                     art["analysis_state"] = "skipped_cycle" if cycle else "submitted"
                 elif decrypted_kind:
                     errors.append(f"decrypted_{decrypted_kind}_child_not_submitted")
+                elif script_output:
+                    art["analysis_state"] = "submission_failed"
+                    errors.append("script_child_not_submitted")
                 continue
 
             # Only an output whose queue submission succeeded can suppress a
             # later identical output. Invalid bytes or a failed submission must
             # leave a valid sibling eligible for analysis.
             duplicate = file_sha256 in seen_hashes
-            record = await create_artifact(
-                parent_id=parent_artifact_id,
-                root_id=root_artifact_id,
-                depth=parent_job_depth + 1,
-                sha256=file_sha256,
-                size=file_size,
-                original_filename=filename,
-                origin_path=source,
-                extraction_source="format-analysis",
-                archive_type=analyzer_name,
-                root_job_id=root_job_id,
-                verdict="skipped" if duplicate or cycle else None,
-                extraction_note=(
-                    "ancestor_cycle"
-                    if cycle
-                    else "duplicate_within_extraction"
-                    if duplicate
-                    else None
-                ),
-            )
+            try:
+                record = await create_artifact(
+                    parent_id=parent_artifact_id,
+                    root_id=root_artifact_id,
+                    depth=parent_job_depth + 1,
+                    sha256=file_sha256,
+                    size=file_size,
+                    original_filename=filename,
+                    origin_path=source,
+                    extraction_source="format-analysis",
+                    archive_type=analyzer_name,
+                    root_job_id=root_job_id,
+                    verdict="skipped" if duplicate or cycle else None,
+                    extraction_note=(
+                        "ancestor_cycle"
+                        if cycle
+                        else "duplicate_within_extraction"
+                        if duplicate
+                        else None
+                    ),
+                )
+            except Exception as exc:
+                if not script_output:
+                    raise
+                art["analysis_state"] = "submission_failed"
+                errors.append(f"artifact creation failed: {type(exc).__name__}")
+                continue
             created_ids.append(record["id"])
             art["artifact_id"] = record["id"]
 
@@ -460,8 +571,13 @@ class FormatAnalysisStage(Stage):
                     art["analysis_state"] = "submitted"
                 elif decrypted_kind:
                     errors.append(f"decrypted_{decrypted_kind}_child_not_submitted")
+                elif script_output:
+                    art["analysis_state"] = "submission_failed"
+                    errors.append("script_child_not_submitted")
             except Exception as exc:
-                detail = type(exc).__name__ if document_output else str(exc)
+                detail = type(exc).__name__ if verify_output else str(exc)
+                if script_output:
+                    art["analysis_state"] = "submission_failed"
                 log.error(
                     "format_analysis_subjob_failed",
                     job_id=ctx.job_id,

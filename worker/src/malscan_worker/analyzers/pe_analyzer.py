@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import math
+import struct
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 import pefile
 
@@ -29,6 +31,15 @@ _PE_MIME_TYPES = {
 }
 
 _MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024
+_MAX_RESOURCE_ENTRIES = 64
+_MAX_RESOURCE_DIRECTORY_ENTRIES = 256
+_MAX_RESOURCE_NAME_UNITS = 128
+_MAX_REGION_BYTES = 64 * 1024
+_MAX_RESOURCE_BYTES = 512 * 1024
+_MAX_CERTIFICATES = 64
+_WIN_CERTIFICATE_REVISIONS = {0x0100, 0x0200}
+# X.509, PKCS signed data, terminal-server stack, and the two UEFI types.
+_WIN_CERTIFICATE_TYPES = {0x0001, 0x0002, 0x0004, 0x0EF0, 0x0EF1}
 _SPARSE_IMPORT_DLL_THRESHOLD = 1
 _SPARSE_IMPORT_SYMBOL_THRESHOLD = 9
 
@@ -96,6 +107,7 @@ class PEAnalyzer(FormatAnalyzer):
             return result
 
         if file_size > _MAX_FILE_SIZE_BYTES:
+            result.features["resource_limited"] = True
             result.errors.append("PE analysis skipped: file exceeds 100MB limit")
             return result
 
@@ -106,7 +118,7 @@ class PEAnalyzer(FormatAnalyzer):
         result = AnalyzerResult(analyzer_name=self.name, format_type="PE")
 
         try:
-            pe: Any = pefile.PE(str(file_path), fast_load=False)
+            pe: Any = pefile.PE(str(file_path), fast_load=True)
         except pefile.PEFormatError as exc:
             result.errors.append(f"failed to parse PE file: {exc}")
             return result
@@ -115,14 +127,26 @@ class PEAnalyzer(FormatAnalyzer):
             return result
 
         try:
+            # Resource directory traversal has a separate node and byte budget.
+            pe.parse_data_directories(
+                directories=[
+                    pefile.DIRECTORY_ENTRY[f"IMAGE_DIRECTORY_ENTRY_{name}"]
+                    for name in ("IMPORT", "EXPORT", "TLS", "DEBUG")
+                ]
+            )
             imports, suspicious_imports = self._extract_imports(pe)
             exports = self._extract_exports(pe)
             sections, section_indicators = self._extract_sections(pe)
             headers = self._extract_headers(pe)
-            resources, resource_indicators = self._extract_resources(pe)
             tls_callbacks, tls_indicator = self._extract_tls_callbacks(pe)
             debug_info, debug_indicator = self._extract_debug_info(pe)
-            overlay = self._extract_overlay(pe, file_size)
+            with file_path.open("rb") as source:
+                reader = _ResourceReader(pe, source, file_size)
+                reader.read()
+                overlay, overlay_regions = self._extract_overlay(
+                    pe, source, file_size, result.errors
+                )
+            result.errors.extend(reader.reasons)
             packer_clues = self._derive_packer_clues(sections, imports)
 
             indicators: list[AnalyzerIndicator] = []
@@ -156,7 +180,7 @@ class PEAnalyzer(FormatAnalyzer):
             indicators.extend(section_indicators)
             if tls_indicator is not None:
                 indicators.append(tls_indicator)
-            indicators.extend(resource_indicators)
+            indicators.extend(reader.indicators)
 
             if overlay.get("present"):
                 indicators.append(
@@ -186,7 +210,19 @@ class PEAnalyzer(FormatAnalyzer):
                 "exports": exports,
                 "sections": sections,
                 "headers": headers,
-                "resources": resources,
+                "resources": reader.resources,
+                "resource_limits": {
+                    "max_entries": _MAX_RESOURCE_ENTRIES,
+                    "max_directory_entries": _MAX_RESOURCE_DIRECTORY_ENTRIES,
+                    "max_name_utf16_units": _MAX_RESOURCE_NAME_UNITS,
+                    "max_inspected_bytes_per_region": _MAX_REGION_BYTES,
+                    "max_inspected_resource_bytes": _MAX_RESOURCE_BYTES,
+                    "inspected_resource_bytes": reader.inspected_bytes,
+                    "reasons": list(reader.reasons),
+                },
+                "resource_limited": any(reason.endswith("_limit") for reason in result.errors),
+                "overlay_evidence": overlay_regions[0] if overlay_regions else None,
+                "overlay_regions": list(overlay_regions),
                 "packer_clues": packer_clues,
                 "tls_callbacks": tls_callbacks,
                 "debug_info": debug_info,
@@ -198,6 +234,9 @@ class PEAnalyzer(FormatAnalyzer):
             result.risk_score = self._calculate_risk_score(indicators)
             result.risk_factors = [str(indicator.get("type", "")) for indicator in indicators]
             result.heuristics = build_pe_heuristics(result.features)
+            return result
+        except OSError as exc:
+            result.errors.append(f"failed to read PE file: {exc}")
             return result
         finally:
             close_method = getattr(pe, "close", None)
@@ -305,67 +344,6 @@ class PEAnalyzer(FormatAnalyzer):
             "subsystem": int(getattr(optional_header, "Subsystem", 0)),
         }
 
-    def _extract_resources(self, pe: Any) -> tuple[list[JsonValue], list[AnalyzerIndicator]]:
-        resources: list[JsonValue] = []
-        indicators: list[AnalyzerIndicator] = []
-        resource_dir = getattr(pe, "DIRECTORY_ENTRY_RESOURCE", None)
-        if resource_dir is None:
-            return resources, indicators
-
-        for root_entry in getattr(resource_dir, "entries", []):
-            resource_type = int(getattr(root_entry, "id", -1))
-            type_directory = getattr(root_entry, "directory", None)
-            if type_directory is None:
-                continue
-
-            for name_entry in getattr(type_directory, "entries", []):
-                language_directory = getattr(name_entry, "directory", None)
-                if language_directory is None:
-                    continue
-
-                for language_entry in getattr(language_directory, "entries", []):
-                    data_entry = getattr(language_entry, "data", None)
-                    if data_entry is None:
-                        continue
-
-                    data_struct = getattr(data_entry, "struct", None)
-                    if data_struct is None:
-                        continue
-
-                    offset = int(getattr(data_struct, "OffsetToData", 0))
-                    size = int(getattr(data_struct, "Size", 0))
-                    blob = b""
-                    if size > 0:
-                        try:
-                            blob = pe.get_data(offset, size)
-                        except Exception:
-                            blob = b""
-
-                    entropy = self._estimate_entropy(blob)
-                    resources.append(
-                        {
-                            "type": resource_type,
-                            "size": size,
-                            "entropy": round(entropy, 3),
-                        }
-                    )
-
-                    if size >= 2048 and entropy >= 7.2:
-                        indicators.append(
-                            {
-                                "type": "suspicious_resource",
-                                "severity": "medium",
-                                "detail": "High-entropy resource blob",
-                                "evidence": {
-                                    "type": resource_type,
-                                    "size": size,
-                                    "entropy": round(entropy, 3),
-                                },
-                            }
-                        )
-
-        return resources, indicators
-
     def _extract_tls_callbacks(self, pe: Any) -> tuple[list[JsonValue], AnalyzerIndicator | None]:
         tls_dir = getattr(pe, "DIRECTORY_ENTRY_TLS", None)
         if tls_dir is None:
@@ -410,16 +388,69 @@ class PEAnalyzer(FormatAnalyzer):
             "evidence": suspicious_paths,
         }
 
-    def _extract_overlay(self, pe: Any, file_size: int) -> dict[str, JsonValue]:
-        # pefile returns None for the ordinary case with no trailing overlay.
-        overlay_bytes = getattr(pe, "get_overlay", lambda: b"")() or b""
-        overlay_offset = getattr(pe, "get_overlay_data_start_offset", lambda: None)()
-        return {
-            "present": bool(overlay_bytes),
-            "offset": int(overlay_offset) if overlay_offset is not None else None,
-            "size": len(overlay_bytes),
+    @staticmethod
+    def _extract_overlay(
+        pe: Any, source: BinaryIO, file_size: int, errors: list[str]
+    ) -> tuple[dict[str, JsonValue], list[dict[str, JsonValue]]]:
+        offset = pe.get_overlay_data_start_offset()
+        start = file_size if offset is None else offset
+        # pefile ignores extents which reach beyond EOF. Available bytes of a
+        # truncated section still belong to that section, including its resources.
+        headers_end = int(pe.OPTIONAL_HEADER.SizeOfHeaders)
+        if headers_end > file_size:
+            errors.append("pe_header_bounds")
+        start = max(start, min(headers_end, file_size))
+        if any(
+            section.SizeOfRawData and section.PointerToRawData + section.SizeOfRawData > file_size
+            for section in pe.sections
+        ):
+            errors.append("pe_section_bounds")
+            start = file_size
+        certificate = _certificate_span(pe, source, start, file_size, errors)
+        spans = [(start, file_size)]
+        if certificate is not None:
+            spans = [(start, certificate[0]), (certificate[1], file_size)]
+
+        regions: list[dict[str, JsonValue]] = []
+        total_size = 0
+        budget = _MAX_REGION_BYTES
+        for begin, end in spans:
+            if not 0 <= begin < end <= file_size:
+                continue
+            size = end - begin
+            total_size += size
+            source.seek(begin)
+            requested = min(size, budget)
+            data = source.read(requested)
+            budget -= len(data)
+            reason = None
+            if len(data) < requested:
+                reason = "overlay_data_bounds"
+            elif len(data) < size:
+                reason = "overlay_byte_limit"
+            if reason and reason not in errors:
+                errors.append(reason)
+            regions.append(
+                {
+                    "source": "pe.overlay",
+                    "offset": begin,
+                    "size": size,
+                    **_region_evidence(data, size, reason),
+                }
+            )
+        overlay: dict[str, JsonValue] = {
+            "present": bool(regions),
+            "offset": regions[0]["offset"] if regions else None,
+            "size": total_size,
             "file_size": file_size,
         }
+        if certificate is not None:
+            overlay["excluded_certificate_table"] = {
+                "offset": certificate[0],
+                "size": certificate[1] - certificate[0],
+                "signature_verification": "not_performed",
+            }
+        return overlay, regions
 
     @staticmethod
     def _is_64bit(pe: Any) -> bool:
@@ -523,3 +554,222 @@ class PEAnalyzer(FormatAnalyzer):
             probability = count / total
             entropy -= probability * math.log2(probability)
         return entropy
+
+
+def _certificate_span(
+    pe: Any, source: BinaryIO, overlay_start: int, file_size: int, errors: list[str]
+) -> tuple[int, int] | None:
+    """Exclude a structurally framed attribute certificate table from trailing data.
+
+    The security directory uses file offsets. pefile explicitly skips it when
+    locating overlays. These checks cover WIN_CERTIFICATE framing only.
+    """
+    directories = pe.OPTIONAL_HEADER.DATA_DIRECTORY
+    index = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]
+    if len(directories) <= index:
+        return None
+    start = int(directories[index].VirtualAddress)
+    size = int(directories[index].Size)
+    if not start and not size:
+        return None
+    end = start + size
+    if start < overlay_start or start % 8 or size < 8 or end > file_size:
+        errors.append("certificate_table_bounds")
+        return None
+    cursor = start
+    for _ in range(_MAX_CERTIFICATES):
+        source.seek(cursor)
+        header = source.read(min(8, end - cursor))
+        if len(header) < 8:
+            break
+        length, revision, certificate_type = struct.unpack("<IHH", header)
+        if length < 8 or revision not in _WIN_CERTIFICATE_REVISIONS:
+            break
+        if certificate_type not in _WIN_CERTIFICATE_TYPES:
+            errors.append("certificate_table_type_unrecognized")
+            return None
+        cursor += (length + 7) & ~7
+        if cursor == end:
+            return start, end
+        if cursor > end:
+            break
+    else:
+        errors.append("certificate_entry_limit")
+        return None
+    errors.append("certificate_table_layout")
+    return None
+
+
+def _region_evidence(data: bytes, size: int, reason: str | None) -> dict[str, JsonValue]:
+    """Identify only signatures in the exact byte range covered by the digest."""
+    hint = None
+    if data.startswith(b"MZ"):
+        hint = "mz"
+        if len(data) >= 64:
+            header_offset = int.from_bytes(data[60:64], "little")
+            if header_offset >= 64 and data[header_offset : header_offset + 4] == b"PE\0\0":
+                hint = "pe"
+    elif data.startswith((b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")):
+        hint = "zip"
+    elif data.startswith(b"\x89PNG\r\n\x1a\n"):
+        hint = "png"
+    elif data.startswith((b"<?xml", b"\xef\xbb\xbf<?xml")):
+        hint = "xml"
+    return {
+        "inspected_bytes": len(data),
+        "inspected_sha256": hashlib.sha256(data).hexdigest() if data or size == 0 else None,
+        "content_hint": hint,
+        "limit_reason": reason,
+    }
+
+
+class _ResourceReader:
+    """Read the PE type/name/language tree with fixed depth and shared work limits."""
+
+    def __init__(self, pe: Any, source: BinaryIO, file_size: int) -> None:
+        self.pe = pe
+        self.source = source
+        self.file_size = file_size
+        self.resources: list[JsonValue] = []
+        self.indicators: list[AnalyzerIndicator] = []
+        self.reasons: list[str] = []
+        self.inspected_bytes = 0
+        self.directory_entries = 0
+        self.base_rva = 0
+        self.directory_size = 0
+
+    def _record(self, reason: str) -> None:
+        if reason not in self.reasons:
+            self.reasons.append(reason)
+
+    def _span(self, rva: int) -> tuple[int | None, int]:
+        """Map only bytes backed by headers or the raw contents of a section."""
+        section = self.pe.get_section_by_rva(rva)
+        if section is None:
+            offset = rva
+            end = self.pe.OPTIONAL_HEADER.SizeOfHeaders
+        else:
+            offset = section.get_offset_from_rva(rva)
+            end = section.get_PointerToRawData_adj() + section.SizeOfRawData
+            if section.next_section_virtual_address is not None:
+                end = min(end, offset + section.next_section_virtual_address - rva)
+        available = min(end, self.file_size) - offset
+        return (offset, available) if 0 <= offset and available > 0 else (None, 0)
+
+    def _metadata(self, relative: int, size: int) -> bytes:
+        """Check both the declared directory size and backing file before reading."""
+        offset, available = self._span(self.base_rva + relative)
+        if relative + size <= self.directory_size and offset is not None and size <= available:
+            self.source.seek(offset)
+            data = self.source.read(size)
+            if len(data) == size:
+                return data
+        self._record("resource_directory_bounds")
+        return b""
+
+    def read(self) -> None:
+        directories = self.pe.OPTIONAL_HEADER.DATA_DIRECTORY
+        index = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]
+        if len(directories) <= index:
+            return
+        directory = directories[index]
+        self.base_rva, self.directory_size = directory.VirtualAddress, directory.Size
+        if self.base_rva and self.directory_size:
+            self._directory(0, ())
+        elif self.base_rva or self.directory_size:
+            self._record("resource_directory_bounds")
+
+    def _directory(self, relative: int, path: tuple[str | int, ...]) -> None:
+        header = self._metadata(relative, 16)
+        if not header:
+            return
+        named, numeric = struct.unpack_from("<HH", header, 12)
+        for index in range(named + numeric):
+            if len(self.resources) >= _MAX_RESOURCE_ENTRIES:
+                self._record("resource_entry_limit")
+                return
+            if self.directory_entries >= _MAX_RESOURCE_DIRECTORY_ENTRIES:
+                self._record("resource_directory_entry_limit")
+                return
+            self.directory_entries += 1
+            entry = self._metadata(relative + 16 + index * 8, 8)
+            if not entry:
+                return
+            identifier, destination = struct.unpack("<II", entry)
+            name: int | str = identifier
+            if identifier & 0x80000000:
+                name_offset = identifier & 0x7FFFFFFF
+                length = self._metadata(name_offset, 2)
+                if not length:
+                    continue
+                units = int.from_bytes(length, "little")
+                if units > _MAX_RESOURCE_NAME_UNITS:
+                    self._record("resource_name_limit")
+                chars = self._metadata(name_offset + 2, min(units, _MAX_RESOURCE_NAME_UNITS) * 2)
+                if units and not chars:
+                    continue
+                name = chars.decode("utf-16-le", errors="replace")
+            target = destination & 0x7FFFFFFF
+            if bool(destination & 0x80000000) != (len(path) < 2):
+                self._record("resource_directory_layout")
+                continue
+            if len(path) < 2:
+                self._directory(target, (*path, name))
+            else:
+                leaf = self._metadata(target, 16)
+                if leaf:
+                    rva, size = struct.unpack_from("<II", leaf)
+                    self._resource((*path, name), rva, size)
+
+    def _resource(self, path: tuple[str | int, ...], rva: int, size: int) -> None:
+        offset, available = self._span(rva)
+        remaining_budget = _MAX_RESOURCE_BYTES - self.inspected_bytes
+        wanted = min(size, available, _MAX_REGION_BYTES, remaining_budget)
+        data = b""
+        if offset is not None and wanted:
+            self.source.seek(offset)
+            data = self.source.read(wanted)
+        self.inspected_bytes += len(data)
+        reason = None
+        if size > available or len(data) != wanted:
+            reason = "resource_data_bounds"
+        elif wanted < size:
+            reason = (
+                "resource_total_byte_limit"
+                if remaining_budget < min(size, _MAX_REGION_BYTES)
+                else "resource_byte_limit"
+            )
+        if reason:
+            self._record(reason)
+
+        entropy = PEAnalyzer._estimate_entropy(data)
+        row: dict[str, JsonValue] = {
+            "source": "pe.resource",
+            "type": path[0],
+            "name": path[1],
+            "language": path[2],
+            "rva": rva,
+            "offset": offset,
+            "size": size,
+            "entropy": round(entropy, 3) if data or size == 0 else None,
+            **_region_evidence(data, size, reason),
+        }
+        self.resources.append(row)
+        if row["content_hint"] == "pe":
+            self.indicators.append(
+                {
+                    "type": "embedded_pe_resource",
+                    "severity": "medium",
+                    "detail": "Resource contains an MZ header pointing to a PE signature",
+                    "evidence": row,
+                }
+            )
+        if len(data) >= 2048 and entropy >= 7.2:
+            self.indicators.append(
+                {
+                    "type": "suspicious_resource",
+                    "severity": "medium",
+                    "detail": "High entropy in inspected resource bytes",
+                    "evidence": row,
+                }
+            )

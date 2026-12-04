@@ -5,12 +5,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-import importlib
 import re
 import struct
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, cast
+from typing import TYPE_CHECKING, cast
 
 from malscan_worker.analyzers.base import (
     AnalyzerIndicator,
@@ -32,19 +31,32 @@ from malscan_worker.heuristics.script import build_script_heuristics
 if TYPE_CHECKING:
     from malscan_worker.stages.base import StageContext
 
-try:
-    _lnk_file_module = importlib.import_module("LnkParse3.lnk_file")
-
-    _lnk_file_class = cast(Any, getattr(_lnk_file_module, "LnkFile", None))
-    if _lnk_file_class is None:
-        _lnk_file_class = cast(Any, getattr(_lnk_file_module, "lnk_file", None))
-except Exception:
-    _lnk_file_class = None
-
-
 _LNK_MIME_TYPES = {"application/x-ms-shortcut", "application/x-ms-lnk"}
 _MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
 _LNK_CLSID = bytes.fromhex("0114020000000000c000000000000046")
+_MAX_TEXT_UNITS = 8192
+_MAX_EXTRA_BLOCKS = 128
+_HEADER_FIELDS = (
+    ("link_flags", "LinkFlags", 20, 4),
+    ("file_attributes", "FileAttributes", 24, 4),
+    ("creation_time", "CreationTime", 28, 8),
+    ("access_time", "AccessTime", 36, 8),
+    ("modification_time", "WriteTime", 44, 8),
+    ("file_size", "FileSize", 52, 4),
+    ("show_command", "ShowCommand", 60, 4),
+    ("hot_key", "HotKey", 64, 2),
+)
+_STRING_DATA_FIELDS = (
+    (0x04, "description", "NameString"),
+    (0x08, "relative_path", "RelativePath"),
+    (0x10, "working_dir", "WorkingDir"),
+    (0x20, "arguments", "CommandLineArguments"),
+    (0x40, "icon_location", "IconLocation"),
+)
+_STATIC_LIMITATION = (
+    "Shortcut paths and arguments are stored text. Target resolution and execution "
+    "were not performed."
+)
 _FILETIME_EPOCH = datetime(1601, 1, 1, tzinfo=UTC)
 
 _SEVERITY_WEIGHTS = {
@@ -114,11 +126,13 @@ class LNKAnalyzer(FormatAnalyzer):
         try:
             file_size = file_path.stat().st_size
         except OSError as exc:
+            result.features = self._empty_features(None)
             result.errors.append(f"failed to stat LNK file: {exc}")
             return result
 
         if file_size > _MAX_FILE_SIZE_BYTES:
-            result.features = {"file_size": file_size}
+            result.features = self._empty_features(file_size)
+            result.features["resource_limited"] = True
             result.errors.append("LNK analysis skipped: file exceeds 10MB limit")
             return result
 
@@ -130,22 +144,32 @@ class LNKAnalyzer(FormatAnalyzer):
         features = self._empty_features(file_size)
 
         try:
-            raw = file_path.read_bytes()
+            with file_path.open("rb") as stream:
+                raw = stream.read(_MAX_FILE_SIZE_BYTES + 1)
         except OSError as exc:
             result.features = features
             result.errors.append(f"failed to read LNK file: {exc}")
             return result
 
+        result.features = features
+        if len(raw) > _MAX_FILE_SIZE_BYTES:
+            result.features["resource_limited"] = True
+            result.errors.append("LNK analysis skipped: file exceeds 10MB limit")
+            return result
+        features["shortcut_size"] = len(raw)
+        if not self._looks_like_lnk_magic(raw):
+            reason = (
+                "truncated shell link header" if len(raw) < 20 else "invalid header size or CLSID"
+            )
+            result.errors.append(f"failed to parse LNK header: {reason}")
+            return result
+
+        self._parse_lnk_header(raw, features)
         if len(raw) < 76:
             result.errors.append("failed to parse LNK header: truncated shell link header")
-        else:
-            features.update(self._parse_lnk_header(raw))
-
-        parser_data, parser_errors = self._parse_with_lnkparse3(file_path)
-        for error in parser_errors:
-            result.errors.append(error)
-        if parser_data:
-            features.update(parser_data)
+            return result
+        fields = _LinkFields(raw, features, result.errors)
+        fields.parse()
 
         command_chain = self._compose_command_chain(features)
         features["command_chain"] = command_chain
@@ -170,122 +194,32 @@ class LNKAnalyzer(FormatAnalyzer):
             return False
         return magic.startswith(b"L\x00\x00\x00") and magic[4:20] == _LNK_CLSID
 
-    def _parse_with_lnkparse3(self, file_path: Path) -> tuple[dict[str, JsonValue], list[str]]:
-        if _lnk_file_class is None:
-            return {}, ["LnkParse3 not available; using fallback parser"]
-
-        try:
-            lnk_obj = self._instantiate_lnk_parser(file_path)
-        except Exception as exc:
-            return {}, [f"failed to parse LNK with LnkParse3: {exc}"]
-
-        process = getattr(lnk_obj, "process", None)
-        if callable(process):
-            try:
-                process()
-            except Exception as exc:
-                return {}, [f"failed to process LNK with LnkParse3: {exc}"]
-
-        extracted: dict[str, JsonValue] = {}
-
-        extracted["target_path"] = self._extract_string(
-            lnk_obj, "target_path", "path", "local_path"
-        )
-        extracted["arguments"] = self._extract_string(
-            lnk_obj, "arguments", "command_line_arguments"
-        )
-        extracted["working_dir"] = self._extract_string(lnk_obj, "working_dir", "working_directory")
-        extracted["icon_location"] = self._extract_string(lnk_obj, "icon_location", "icon")
-        extracted["relative_path"] = self._extract_string(lnk_obj, "relative_path")
-        extracted["description"] = self._extract_string(lnk_obj, "description", "name_string")
-        extracted["network_path"] = self._extract_string(
-            lnk_obj, "network_path", "common_network_relative_link"
-        )
-        extracted["local_base_path"] = self._extract_string(lnk_obj, "local_base_path")
-        extracted["file_size"] = self._extract_int(lnk_obj, "file_size")
-        extracted["file_attributes"] = self._extract_int(lnk_obj, "file_attributes")
-        extracted["show_command"] = self._extract_int(lnk_obj, "show_command")
-        extracted["hot_key"] = self._extract_int(lnk_obj, "hot_key")
-
-        tracker = self._extract_any(lnk_obj, "tracker_data", "tracker")
-        if isinstance(tracker, dict):
-            extracted["tracker_data"] = self._to_json_value(tracker)
-        elif tracker is not None:
-            extracted["tracker_data"] = str(tracker)
-
-        timestamps = self._extract_timestamps_from_parser(lnk_obj)
-        if timestamps:
-            extracted["timestamps"] = timestamps
-            extracted["creation_time"] = timestamps.get("created")
-            extracted["access_time"] = timestamps.get("accessed")
-            extracted["modification_time"] = timestamps.get("modified")
-
-        return extracted, []
-
-    def _instantiate_lnk_parser(self, file_path: Path) -> Any:
-        parser_ctor = cast(Callable[..., Any], _lnk_file_class)
-
-        last_error: Exception | None = None
-        try:
-            return parser_ctor(str(file_path))
-        except Exception as exc:
-            last_error = exc
-
-        try:
-            return parser_ctor(file_path)
-        except Exception as exc:
-            last_error = exc
-
-        try:
-            return parser_ctor(indata=file_path.read_bytes())
-        except Exception as exc:
-            last_error = exc
-
-        if last_error is not None:
-            raise last_error
-        raise RuntimeError("failed to instantiate LnkParse3 parser")
-
-    def _extract_timestamps_from_parser(self, lnk_obj: Any) -> dict[str, JsonValue]:
-        created = self._extract_any(lnk_obj, "creation_time", "created_time")
-        accessed = self._extract_any(lnk_obj, "access_time", "last_access_time")
-        modified = self._extract_any(lnk_obj, "write_time", "modified_time", "last_write_time")
-
-        timestamps: dict[str, JsonValue] = {}
-        for key, raw in (("created", created), ("accessed", accessed), ("modified", modified)):
-            normalized = self._normalize_timestamp(raw)
-            if normalized is not None:
-                timestamps[key] = normalized
-        return timestamps
-
-    def _parse_lnk_header(self, raw: bytes) -> dict[str, JsonValue]:
-        header_size = struct.unpack_from("<I", raw, 0)[0]
-        clsid = raw[4:20]
-        file_attributes = struct.unpack_from("<I", raw, 24)[0]
-        creation_time = struct.unpack_from("<Q", raw, 28)[0]
-        access_time = struct.unpack_from("<Q", raw, 36)[0]
-        write_time = struct.unpack_from("<Q", raw, 44)[0]
-        file_size = struct.unpack_from("<I", raw, 52)[0]
-        show_command = struct.unpack_from("<I", raw, 60)[0]
-        hot_key = struct.unpack_from("<H", raw, 64)[0]
-        creation_time_iso = self._filetime_to_iso(creation_time)
-        access_time_iso = self._filetime_to_iso(access_time)
-        modification_time_iso = self._filetime_to_iso(write_time)
-
-        return {
-            "header_size": header_size,
-            "header_valid": header_size == 0x4C and clsid == _LNK_CLSID,
-            "file_attributes": file_attributes,
-            "creation_time": creation_time_iso,
-            "access_time": access_time_iso,
-            "modification_time": modification_time_iso,
-            "timestamps": {
-                "created": creation_time_iso,
-                "accessed": access_time_iso,
-                "modified": modification_time_iso,
-            },
-            "file_size": file_size,
-            "show_command": show_command,
-            "hot_key": hot_key,
+    def _parse_lnk_header(self, raw: bytes, features: dict[str, JsonValue]) -> None:
+        # The size and CLSID have already matched. Keep every complete header field.
+        features["header_valid"] = len(raw) >= 76
+        features["header_size"] = 76
+        sources = cast(dict[str, JsonValue], features["field_sources"])
+        sources["header_size"] = {
+            "structure": "ShellLinkHeader",
+            "field": "HeaderSize",
+            "offset": 0,
+            "size": 4,
+        }
+        for key, name, offset, size in _HEADER_FIELDS:
+            if offset + size > len(raw):
+                break
+            value = int.from_bytes(raw[offset : offset + size], "little")
+            features[key] = self._filetime_to_iso(value) if size == 8 else value
+            sources[key] = {
+                "structure": "ShellLinkHeader",
+                "field": name,
+                "offset": offset,
+                "size": size,
+            }
+        features["timestamps"] = {
+            "created": features["creation_time"],
+            "accessed": features["access_time"],
+            "modified": features["modification_time"],
         }
 
     def _compose_command_chain(self, features: dict[str, JsonValue]) -> str:
@@ -539,74 +473,14 @@ class LNKAnalyzer(FormatAnalyzer):
         return min(score, 100)
 
     @staticmethod
-    def _extract_any(obj: Any, *names: str) -> Any:
-        for name in names:
-            try:
-                if hasattr(obj, name):
-                    value = getattr(obj, name)
-                    if callable(value):
-                        try:
-                            value = value()
-                        except TypeError:
-                            pass
-                    if value is not None:
-                        return value
-            except Exception:
-                continue
-        return None
-
-    @classmethod
-    def _extract_string(cls, obj: Any, *names: str) -> str:
-        value = cls._extract_any(obj, *names)
-        if value is None:
-            return ""
-        if isinstance(value, bytes):
-            return value.decode("utf-8", errors="ignore").strip()
-        return str(value).strip()
-
-    @classmethod
-    def _extract_int(cls, obj: Any, *names: str) -> int | None:
-        value = cls._extract_any(obj, *names)
-        if value is None:
-            return None
-        if isinstance(value, bool):
-            return int(value)
-        if isinstance(value, int):
-            return value
-        if isinstance(value, float):
-            return int(value)
-        if isinstance(value, str):
-            try:
-                return int(value, 0)
-            except ValueError:
-                return None
-        return None
-
-    @staticmethod
     def _filetime_to_iso(value: int) -> str | None:
         if value <= 0:
             return None
         try:
-            timestamp = _FILETIME_EPOCH + timedelta(microseconds=value / 10)
+            timestamp = _FILETIME_EPOCH + timedelta(microseconds=value // 10)
         except OverflowError:
             return None
         return timestamp.isoformat()
-
-    @classmethod
-    def _normalize_timestamp(cls, value: Any) -> str | None:
-        if value is None:
-            return None
-        if isinstance(value, datetime):
-            dt = value
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=UTC)
-            return dt.astimezone(UTC).isoformat()
-        if isinstance(value, int):
-            return cls._filetime_to_iso(value)
-        if isinstance(value, str):
-            text = value.strip()
-            return text or None
-        return None
 
     @staticmethod
     def _is_icon_mismatch(target_path: str, icon_location: str) -> bool:
@@ -627,20 +501,7 @@ class LNKAnalyzer(FormatAnalyzer):
         return executable_like and deceptive_icon
 
     @staticmethod
-    def _to_json_value(value: Any) -> JsonValue:
-        if value is None or isinstance(value, (str, int, float, bool)):
-            return value
-        if isinstance(value, dict):
-            result: dict[str, JsonValue] = {}
-            for key, val in value.items():
-                result[str(key)] = LNKAnalyzer._to_json_value(val)
-            return result
-        if isinstance(value, (list, tuple, set)):
-            return [LNKAnalyzer._to_json_value(item) for item in value]
-        return str(value)
-
-    @staticmethod
-    def _empty_features(file_size: int) -> dict[str, JsonValue]:
+    def _empty_features(file_size: int | None) -> dict[str, JsonValue]:
         return {
             "target_path": "",
             "arguments": "",
@@ -650,6 +511,7 @@ class LNKAnalyzer(FormatAnalyzer):
             "description": "",
             "network_path": "",
             "local_base_path": "",
+            "common_path_suffix": "",
             "timestamps": {
                 "created": None,
                 "accessed": None,
@@ -658,7 +520,7 @@ class LNKAnalyzer(FormatAnalyzer):
             "creation_time": None,
             "access_time": None,
             "modification_time": None,
-            "file_size": file_size,
+            "file_size": None,
             "file_attributes": None,
             "show_command": None,
             "hot_key": None,
@@ -667,4 +529,288 @@ class LNKAnalyzer(FormatAnalyzer):
             "decoded_command": None,
             "header_size": None,
             "header_valid": False,
+            "link_flags": None,
+            "field_sources": {},
+            "limitations": [_STATIC_LIMITATION],
+            "shortcut_size": file_size,
         }
+
+
+class _LinkFields:
+    """Read MS-SHLLINK structures using byte ranges in the submitted file."""
+
+    def __init__(self, raw: bytes, features: dict[str, JsonValue], errors: list[str]) -> None:
+        self.raw = raw
+        self.features = features
+        self.errors = errors
+        self.sources = cast(dict[str, JsonValue], features["field_sources"])
+        self.limitations = cast(list[JsonValue], features["limitations"])
+
+    def parse(self) -> None:
+        flags = cast(int, self.features["link_flags"])
+        start = 76
+        try:
+            if flags & 1:
+                self._require(start, 2, len(self.raw), "IDListSize")
+                size = struct.unpack_from("<H", self.raw, start)[0]
+                self._require(start + 2, size, len(self.raw), "LinkTargetIDList")
+                start += 2 + size
+                self.limitations.append("Shell item identifiers were skipped by declared size.")
+
+            if flags & 2:
+                self._require(start, 4, len(self.raw), "LinkInfoSize")
+                size = struct.unpack_from("<I", self.raw, start)[0]
+                if size < 0x1C:
+                    raise ValueError("invalid LinkInfoSize")
+                end = start + size
+                if flags & 0x100:
+                    self.limitations.append("ForceNoLinkInfo disables LinkInfo target selection.")
+                else:
+                    try:
+                        self._link_info(start, min(end, len(self.raw)))
+                    except ValueError as exc:
+                        self.errors.append(str(exc))
+                self._require(start, size, len(self.raw), "LinkInfo")
+                start = end
+
+            unicode = bool(flags & 0x80)
+            width = 2 if unicode else 1
+            for flag, key, field in _STRING_DATA_FIELDS:
+                if not flags & flag:
+                    continue
+                self._require(start, 2, len(self.raw), field)
+                count = struct.unpack_from("<H", self.raw, start)[0]
+                start += 2
+                size = count * width
+                self._require(start, size, len(self.raw), field)
+                if count > _MAX_TEXT_UNITS:
+                    self._limited(f"{field} exceeds the {_MAX_TEXT_UNITS} unit limit.")
+                else:
+                    self._store_text(key, "StringData", field, start, size, unicode)
+                start += size
+
+            self._extra_data(start)
+        except ValueError as exc:
+            self.errors.append(str(exc))
+
+        self._select_target()
+
+    @staticmethod
+    def _require(start: int, size: int, end: int, field: str) -> None:
+        if start + size > end:
+            raise ValueError(f"truncated {field} at byte {start}")
+
+    def _limited(self, message: str) -> None:
+        self.features["resource_limited"] = True
+        self.limitations.append(message)
+        self.errors.append(message)
+
+    def _store_text(
+        self, key: str, structure: str, field: str, start: int, size: int, unicode: bool
+    ) -> bool:
+        encoding = "utf-16le" if unicode else "cp1252"
+        try:
+            value = self.raw[start : start + size].decode(encoding)
+        except UnicodeDecodeError:
+            self.errors.append(f"invalid {encoding} in {field} at byte {start}")
+            return False
+        self.features[key] = value
+        self.sources[key] = {
+            "structure": structure,
+            "field": field,
+            "offset": start,
+            "size": size,
+            "encoding": encoding,
+        }
+        ansi_limit = "ANSI strings use the assumed Windows-1252 code page."
+        if not unicode and ansi_limit not in self.limitations:
+            self.limitations.append(ansi_limit)
+        return True
+
+    def _terminated_text(self, key: str, field: str, start: int, end: int, unicode: bool) -> bool:
+        width = 2 if unicode else 1
+        stop = min(end, start + (_MAX_TEXT_UNITS + 1) * width)
+        terminator = bytes(width)
+        for pos in range(start, stop - width + 1, width):
+            if self.raw[pos : pos + width] == terminator:
+                return self._store_text(key, "LinkInfo", field, start, pos - start, unicode)
+        if stop < end:
+            self._limited(f"{field} exceeds the {_MAX_TEXT_UNITS} unit limit.")
+        else:
+            self.errors.append(f"unterminated {field} at byte {start}")
+
+        return False
+
+    def _link_text(
+        self,
+        key: str,
+        field: str,
+        base: int,
+        header_size: int,
+        offsets: tuple[int, ...],
+        end: int,
+        ansi: int,
+        wide: int,
+        nested: tuple[range, ...] = (),
+    ) -> None:
+        for offset, unicode in ((wide, True), (ansi, False)):
+            if unicode and offset == 0:
+                continue
+            name = field + "Unicode" if unicode else field
+            if not header_size <= offset < end - base or any(offset in block for block in nested):
+                self.errors.append(f"invalid {name} offset")
+                continue
+            # A missing terminator must never consume a neighbouring structure.
+            next_offset = min(
+                (item for item in offsets if offset < item < end - base), default=end - base
+            )
+            if self._terminated_text(key, name, base + offset, base + next_offset, unicode):
+                return
+
+    def _link_info(self, start: int, end: int) -> None:
+        self._require(start, 28, end, "LinkInfo header")
+        header, flags, volume, local, network, suffix = struct.unpack_from(
+            "<6I", self.raw, start + 4
+        )
+        if (header != 0x1C and header < 0x24) or start + header > end:
+            raise ValueError("invalid LinkInfoHeaderSize")
+        local_wide = suffix_wide = 0
+        if header >= 0x24:
+            local_wide, suffix_wide = struct.unpack_from("<II", self.raw, start + 28)
+        offsets = (volume, local, network, suffix, local_wide, suffix_wide)
+        # VolumeID and CommonNetworkRelativeLink have their own byte ranges. An
+        # offset inside either record cannot be a top-level LinkInfo string.
+        nested: list[range] = []
+        network_range = range(0)
+        for flag, name, offset, minimum in (
+            (1, "VolumeID", volume, 17),
+            (2, "CommonNetworkRelativeLink", network, 20),
+        ):
+            if not flags & flag:
+                continue
+            if not header <= offset <= end - start - 4:
+                self.errors.append(f"invalid {name} offset")
+                continue
+            size = struct.unpack_from("<I", self.raw, start + offset)[0]
+            if size < minimum:
+                self.errors.append(f"invalid {name} size")
+            elif start + offset + size > end:
+                self.errors.append(f"truncated {name} at byte {start + offset}")
+            block = range(offset, min(offset + max(size, minimum), end - start))
+            nested.append(block)
+            if flag == 2 and size >= minimum:
+                network_range = block
+        if flags & 1:
+            self._link_text(
+                "local_base_path",
+                "LocalBasePath",
+                start,
+                header,
+                offsets,
+                end,
+                local,
+                local_wide,
+                tuple(nested),
+            )
+        self._link_text(
+            "common_path_suffix",
+            "CommonPathSuffix",
+            start,
+            header,
+            offsets,
+            end,
+            suffix,
+            suffix_wide,
+            tuple(nested),
+        )
+        if network_range:
+            if any(network in block for block in nested if block is not network_range):
+                raise ValueError("invalid CommonNetworkRelativeLink offset")
+            network_end = min((item for item in offsets if item > network), default=end - start)
+            self._network(start + network, start + min(network_end, network_range.stop))
+
+    def _network(self, base: int, end: int) -> None:
+        self._require(base, 20, end, "CommonNetworkRelativeLink")
+        _, _, name, device, _ = struct.unpack_from("<5I", self.raw, base)
+        header = 28 if name > 20 else 20
+        name_wide = device_wide = 0
+        if header == 28:
+            self._require(base, header, end, "CommonNetworkRelativeLink Unicode header")
+            name_wide, device_wide = struct.unpack_from("<II", self.raw, base + 20)
+        self._link_text(
+            "network_path",
+            "NetName",
+            base,
+            header,
+            (name, device, name_wide, device_wide),
+            end,
+            name,
+            name_wide,
+        )
+
+    def _extra_data(self, start: int) -> None:
+        end = len(self.raw)
+        blocks = 0
+        while True:
+            self._require(start, 4, end, "ExtraData terminal or block size")
+            size = struct.unpack_from("<I", self.raw, start)[0]
+            if size < 4:
+                if start + 4 < end:
+                    self.limitations.append("Bytes following the terminal block were skipped.")
+                return
+            if blocks == _MAX_EXTRA_BLOCKS:
+                self._limited(f"ExtraData parsing stopped at {_MAX_EXTRA_BLOCKS} blocks.")
+                return
+            if size < 8:
+                raise ValueError("invalid ExtraData block size")
+            self._require(start, size, end, "ExtraData block")
+            signature = struct.unpack_from("<I", self.raw, start + 4)[0]
+            if signature == 0xA0000003:
+                if size != 96 or struct.unpack_from("<II", self.raw, start + 8) != (88, 0):
+                    self.errors.append("invalid TrackerDataBlock")
+                else:
+                    self._tracker(start, size)
+            else:
+                limitation = "Additional Shell Link data blocks were skipped."
+                if limitation not in self.limitations:
+                    self.limitations.append(limitation)
+            start += size
+            blocks += 1
+
+    def _tracker(self, start: int, size: int) -> None:
+        try:
+            from LnkParse3.extra.distributed_tracker import DistributedTracker
+        except ImportError:
+            self.errors.append("LnkParse3 unavailable for TrackerDataBlock")
+            return
+
+        # Give the dependency only the fixed-size, validated tracker record.
+        tracker = DistributedTracker(indata=self.raw[start : start + size]).as_dict()
+        self.features["tracker_data"] = cast(dict[str, JsonValue], tracker)
+        self.sources["tracker_data"] = {
+            "structure": "ExtraData",
+            "field": "TrackerDataBlock",
+            "offset": start,
+            "size": size,
+        }
+
+    def _select_target(self) -> None:
+        # Build only a textual candidate; never normalize against a live filesystem.
+        for key in ("local_base_path", "network_path", "relative_path"):
+            base = self.features.get(key)
+            if not isinstance(base, str) or not base:
+                continue
+            if key != "relative_path" and "common_path_suffix" not in self.sources:
+                continue
+            suffix = self.features.get("common_path_suffix")
+            if key != "relative_path" and isinstance(suffix, str) and suffix:
+                self.features["target_path"] = base.rstrip("\\") + "\\" + suffix.lstrip("\\")
+                self.sources["target_path"] = {
+                    "structure": "LinkInfo",
+                    "field": "BaseAndCommonPathSuffix",
+                    "components": [key, "common_path_suffix"],
+                }
+            else:
+                self.features["target_path"] = base
+                self.sources["target_path"] = self.sources[key]
+            return

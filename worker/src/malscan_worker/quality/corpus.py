@@ -54,6 +54,10 @@ def fixture_bytes(definitions: dict[str, Any], name: str, stack: tuple[str, ...]
         from malscan_worker.quality.pe_fixtures import build_pe_fixture
 
         payload = build_pe_fixture(spec["profile"], recipe_version=spec["recipe_version"])
+    elif kind == "lnk":
+        from malscan_worker.quality.lnk_fixtures import build_lnk_fixture
+
+        payload = build_lnk_fixture(spec["profile"], recipe_version=spec["recipe_version"])
     elif kind == "document":
         from malscan_worker.quality.document_fixtures import build_document_fixture
 
@@ -135,19 +139,20 @@ def load_corpus(path: Path) -> dict[str, Any]:
             operators = set(check) - {"path"}
             if len(operators) != 1 or not operators <= {
                 "equals",
+                "equals_path",
                 "includes",
                 "text_contains",
                 "min_length",
             }:
                 raise ValueError("Unknown format evidence check")
-            path_components = check.get("path")
-            if not isinstance(path_components, list) or not 1 <= len(path_components) <= 20:
-                raise ValueError("Invalid format evidence path")
-            if any(
-                not isinstance(part, (str, int)) or isinstance(part, bool)
-                for part in path_components
-            ):
-                raise ValueError("Invalid format evidence path")
+            paths = [check.get("path")]
+            if "equals_path" in check:
+                paths.append(check["equals_path"])
+            for components in paths:
+                if not isinstance(components, list) or not 1 <= len(components) <= 20:
+                    raise ValueError("Invalid format evidence path")
+                if any(type(part) not in (str, int) for part in components):
+                    raise ValueError("Invalid format evidence path")
             if "text_contains" in check and not isinstance(check["text_contains"], str):
                 raise ValueError("Invalid evidence text check")
             if "min_length" in check and (
@@ -191,6 +196,10 @@ def evaluate_report(
     nodes = report.get("artifacts", [])
     require(len(nodes) == expected["artifact_count"], "artifact occurrence count differs")
     identifiers = [node["artifact_id"] for node in nodes]
+    require(
+        all(isinstance(identifier, str) and identifier for identifier in identifiers),
+        "artifact IDs must be nonempty strings",
+    )
     require(len(set(identifiers)) == len(identifiers), "artifact IDs are not unique")
     root_id = str(report.get("root_artifact_id") or "")
     root_nodes = [node for node in nodes if node.get("parent_id") is None]
@@ -365,26 +374,26 @@ def evaluate_report(
         "root coverage contradicts artifact stage results",
     )
     for check in expected.get("checks", []):
-        value: Any = report
         path = check["path"]
         try:
-            for component in path:
-                value = value[component]
+            value = _path_value(report, path)
+            if "equals_path" in check:
+                valid = value == _path_value(report, check["equals_path"])
+            elif "equals" in check:
+                valid = value == check["equals"]
+            elif "includes" in check:
+                valid = isinstance(value, list) and check["includes"] in value
+            elif "text_contains" in check:
+                text = check["text_contains"]
+                valid = (isinstance(value, str) and text in value) or (
+                    isinstance(value, list)
+                    and any(isinstance(item, str) and text in item for item in value)
+                )
+            else:
+                valid = isinstance(value, (list, dict, str)) and len(value) >= check["min_length"]
         except (IndexError, KeyError, TypeError):
-            require(False, f"required format evidence is missing: {path}")
+            require(False, f"required format evidence is missing: {check}")
             continue
-        if "equals" in check:
-            valid = value == check["equals"]
-        elif "includes" in check:
-            valid = isinstance(value, list) and check["includes"] in value
-        elif "text_contains" in check:
-            text = check["text_contains"]
-            valid = (isinstance(value, str) and text in value) or (
-                isinstance(value, list)
-                and any(isinstance(item, str) and text in item for item in value)
-            )
-        else:
-            valid = isinstance(value, (list, dict, str)) and len(value) >= check["min_length"]
         require(valid, f"format evidence differs: {path}")
     return {
         "passed": not errors,
@@ -399,3 +408,10 @@ def evaluate_report(
         "verdict": report.get("verdict"),
         "score": report.get("score"),
     }
+
+
+def _path_value(report: dict[str, Any], path: list[str | int]) -> Any:
+    value: Any = report
+    for component in path:
+        value = value[component]
+    return value

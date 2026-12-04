@@ -1,0 +1,1562 @@
+{
+  "schema_version": 1,
+  "corpus_version": "pe-lnk-script-v1.0.0",
+  "scope": "Offline static controls for PE resources and overlays, Shell Link metadata and literal script derivatives. All source and derived data are synthetic.",
+  "rules_sha256": "52cc7df2f9732941bce0f079bb70b36f01f04008b0a458398ef3ee58679a7dcc",
+  "fixtures": {
+    "pe-resource-benign": {
+      "kind": "pe",
+      "profile": "resource_benign",
+      "recipe_version": 1,
+      "sha256": "23af08b1db8548e6be6d16cd43422fff367c0fbafb34b5bae85e9b2b417e8d36"
+    },
+    "pe-resource-suspicious": {
+      "kind": "pe",
+      "profile": "resource_suspicious",
+      "recipe_version": 1,
+      "sha256": "1b41c15554fea56e8abf5d8fdeff707610416b4beabd686d83439b3a6b55e92f"
+    },
+    "pe-resource-limited": {
+      "kind": "pe",
+      "profile": "resource_limited",
+      "recipe_version": 1,
+      "sha256": "4ea89161dd6086d3dbf100b78afd0949da217cf9837708979a0f10d6aedba92e"
+    },
+    "lnk-relative": {
+      "kind": "lnk",
+      "profile": "relative",
+      "recipe_version": 1,
+      "sha256": "528848641aa777e5bf35628541a9ad15cfaeaadcfc8e71adca447c498174d500"
+    },
+    "lnk-network": {
+      "kind": "lnk",
+      "profile": "network",
+      "recipe_version": 1,
+      "sha256": "052a8ee0723531363feabd6ffc06cfd6a6f2e4d82d8320847989c1a92604fdda"
+    },
+    "lnk-truncated": {
+      "kind": "lnk",
+      "profile": "truncated",
+      "recipe_version": 1,
+      "sha256": "6c9ce956001f3d2e181b373155072227ed63a1ab380e5bf804a1358d8d90b2c0"
+    },
+    "script-plain": {
+      "kind": "text",
+      "text": "const note = 'Fixture reader note.';\n",
+      "sha256": "2fdc70a97d8360c8b4a7489b72be30bf1d4eee65db0b1d70dab7238465807b5b"
+    },
+    "script-js-literal": {
+      "kind": "text",
+      "text": "const note = atob('Rml4dHVyZSByZWFkZXIgbm90ZS4K');\n",
+      "sha256": "95be1d1f968b76031e82689ffa69cebd3a59e2e99f9ae61e85fb1a59c87f01ac"
+    },
+    "script-ps-literal": {
+      "kind": "text",
+      "text": "$note = [Convert]::FromBase64String('Rml4dHVyZSByZWFkZXIgbm90ZS4K')\n",
+      "sha256": "363f39d0fd937338c655ff651caf8185eb0a9a286a22204902707a40c5f05c84"
+    },
+    "script-js-variable": {
+      "kind": "text",
+      "text": "const note = atob(selectedText);\n",
+      "sha256": "21c1d3f9da967681b5570a84f65997dc3b2461937aaeeaa5d597e441019abc58"
+    }
+  },
+  "cases": [
+    {
+      "id": "pe-resource-benign",
+      "fixture": "pe-resource-benign",
+      "filename": "pe-resource-benign.exe",
+      "label": "benign",
+      "expect": {
+        "static_status": "complete",
+        "root_stages": {
+          "format-analysis": "ok"
+        },
+        "artifact_count": 1,
+        "infected_artifacts": 0,
+        "yara_rules": [],
+        "checks": [
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "analyzer"
+            ],
+            "equals": "pe"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "source"
+            ],
+            "equals": "pe.resource"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "type"
+            ],
+            "equals": 24
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "name"
+            ],
+            "equals": "Demo"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "language"
+            ],
+            "equals": 1033
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "rva"
+            ],
+            "equals": 8320
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "offset"
+            ],
+            "equals": 1152
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "size"
+            ],
+            "equals": 54
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "inspected_bytes"
+            ],
+            "equals": 54
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "inspected_sha256"
+            ],
+            "equals": "4db15e45cc51de1ab69c81759e4496071847f7f5362506aadae9321b395e07dd"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "content_hint"
+            ],
+            "equals": "xml"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "limit_reason"
+            ],
+            "equals": null
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "overlay_evidence"
+            ],
+            "equals": null
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "indicators"
+            ],
+            "equals": []
+          }
+        ],
+        "risk_score_min": 0,
+        "risk_score_max": 0,
+        "verdicts": [
+          "clean"
+        ]
+      }
+    },
+    {
+      "id": "pe-resource-suspicious",
+      "fixture": "pe-resource-suspicious",
+      "filename": "pe-resource-suspicious.exe",
+      "label": "synthetic_indicator",
+      "expect": {
+        "static_status": "complete",
+        "root_stages": {
+          "format-analysis": "ok"
+        },
+        "artifact_count": 1,
+        "infected_artifacts": 0,
+        "yara_rules": [],
+        "checks": [
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "analyzer"
+            ],
+            "equals": "pe"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "source"
+            ],
+            "equals": "pe.resource"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "type"
+            ],
+            "equals": 10
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "name"
+            ],
+            "equals": "Demo"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "language"
+            ],
+            "equals": 1033
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "rva"
+            ],
+            "equals": 8320
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "offset"
+            ],
+            "equals": 1152
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "size"
+            ],
+            "equals": 1024
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "inspected_bytes"
+            ],
+            "equals": 1024
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "inspected_sha256"
+            ],
+            "equals": "bf726088669d975c1b057c39b57a4a533592f2dee576221fb55c5b74500b465d"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "content_hint"
+            ],
+            "equals": "pe"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "limit_reason"
+            ],
+            "equals": null
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "risk_factors"
+            ],
+            "includes": "embedded_pe_resource"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "overlay_evidence"
+            ],
+            "equals": {
+              "source": "pe.overlay",
+              "offset": 2560,
+              "size": 22,
+              "inspected_bytes": 22,
+              "inspected_sha256": "8739c76e681f900923b900c9df0ef75cf421d39cabb54650c4b9ad19b6a76d85",
+              "content_hint": "zip",
+              "limit_reason": null
+            }
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "indicators",
+              0,
+              "evidence",
+              "inspected_sha256"
+            ],
+            "equals_path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "inspected_sha256"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "pe-resource-limited",
+      "fixture": "pe-resource-limited",
+      "filename": "pe-resource-limited.exe",
+      "label": "failure",
+      "expect": {
+        "static_status": "partial",
+        "root_stages": {
+          "format-analysis": "partial"
+        },
+        "artifact_count": 1,
+        "infected_artifacts": 0,
+        "yara_rules": [],
+        "checks": [
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "analyzer"
+            ],
+            "equals": "pe"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "source"
+            ],
+            "equals": "pe.resource"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "type"
+            ],
+            "equals": 10
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "name"
+            ],
+            "equals": "Demo"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "language"
+            ],
+            "equals": 1033
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "rva"
+            ],
+            "equals": 8320
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "offset"
+            ],
+            "equals": 1152
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "size"
+            ],
+            "equals": 4096
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "inspected_bytes"
+            ],
+            "equals": 384
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "inspected_sha256"
+            ],
+            "equals": "52a7c366872b0fe68cf0d187d0464237e9179b773a2b54645dc88c74e37270a9"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "content_hint"
+            ],
+            "equals": "xml"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resources",
+              0,
+              "limit_reason"
+            ],
+            "equals": "resource_data_bounds"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "overlay_evidence"
+            ],
+            "equals": null
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "indicators"
+            ],
+            "equals": []
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "errors"
+            ],
+            "includes": "resource_data_bounds"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "resource_limits",
+              "reasons"
+            ],
+            "includes": "resource_data_bounds"
+          }
+        ]
+      }
+    },
+    {
+      "id": "lnk-relative",
+      "fixture": "lnk-relative",
+      "filename": "lnk-relative.lnk",
+      "label": "benign",
+      "expect": {
+        "static_status": "complete",
+        "root_stages": {
+          "format-analysis": "ok"
+        },
+        "artifact_count": 1,
+        "infected_artifacts": 0,
+        "yara_rules": [],
+        "checks": [
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "analyzer"
+            ],
+            "equals": "lnk"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "header_valid"
+            ],
+            "equals": true
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "limitations"
+            ],
+            "text_contains": "Target resolution and execution"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "relative_path"
+            ],
+            "equals": ".\\notes\\reader.txt"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "field_sources",
+              "relative_path"
+            ],
+            "equals": {
+              "structure": "StringData",
+              "field": "RelativePath",
+              "offset": 100,
+              "size": 36,
+              "encoding": "utf-16le"
+            }
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "description"
+            ],
+            "equals": "Fixture 說明"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "field_sources",
+              "description"
+            ],
+            "equals": {
+              "structure": "StringData",
+              "field": "NameString",
+              "offset": 78,
+              "size": 20,
+              "encoding": "utf-16le"
+            }
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "target_path"
+            ],
+            "equals": ".\\notes\\reader.txt"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "indicators"
+            ],
+            "equals": []
+          }
+        ],
+        "risk_score_min": 0,
+        "risk_score_max": 0,
+        "verdicts": [
+          "clean"
+        ]
+      }
+    },
+    {
+      "id": "lnk-network",
+      "fixture": "lnk-network",
+      "filename": "lnk-network.lnk",
+      "label": "synthetic_indicator",
+      "expect": {
+        "static_status": "complete",
+        "root_stages": {
+          "format-analysis": "ok"
+        },
+        "artifact_count": 1,
+        "infected_artifacts": 0,
+        "yara_rules": [],
+        "checks": [
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "analyzer"
+            ],
+            "equals": "lnk"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "header_valid"
+            ],
+            "equals": true
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "limitations"
+            ],
+            "text_contains": "Target resolution and execution"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "network_path"
+            ],
+            "equals": "\\\\fixture.invalid\\docs"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "field_sources",
+              "network_path"
+            ],
+            "equals": {
+              "structure": "LinkInfo",
+              "field": "NetName",
+              "offset": 124,
+              "size": 22,
+              "encoding": "cp1252"
+            }
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "common_path_suffix"
+            ],
+            "equals": "reader.txt"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "field_sources",
+              "common_path_suffix"
+            ],
+            "equals": {
+              "structure": "LinkInfo",
+              "field": "CommonPathSuffix",
+              "offset": 147,
+              "size": 10,
+              "encoding": "cp1252"
+            }
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "arguments"
+            ],
+            "equals": "edition two"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "field_sources",
+              "arguments"
+            ],
+            "equals": {
+              "structure": "StringData",
+              "field": "CommandLineArguments",
+              "offset": 160,
+              "size": 22,
+              "encoding": "utf-16le"
+            }
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "target_path"
+            ],
+            "equals": "\\\\fixture.invalid\\docs\\reader.txt"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "field_sources",
+              "target_path",
+              "components"
+            ],
+            "equals": [
+              "network_path",
+              "common_path_suffix"
+            ]
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "risk_factors"
+            ],
+            "includes": "network_target"
+          }
+        ]
+      }
+    },
+    {
+      "id": "lnk-truncated",
+      "fixture": "lnk-truncated",
+      "filename": "lnk-truncated.lnk",
+      "label": "failure",
+      "expect": {
+        "static_status": "partial",
+        "root_stages": {
+          "format-analysis": "partial"
+        },
+        "artifact_count": 1,
+        "infected_artifacts": 0,
+        "yara_rules": [],
+        "checks": [
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "analyzer"
+            ],
+            "equals": "lnk"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "header_valid"
+            ],
+            "equals": true
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "limitations"
+            ],
+            "text_contains": "Target resolution and execution"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "relative_path"
+            ],
+            "equals": ".\\notes\\reader.txt"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "field_sources",
+              "relative_path"
+            ],
+            "equals": {
+              "structure": "StringData",
+              "field": "RelativePath",
+              "offset": 100,
+              "size": 36,
+              "encoding": "utf-16le"
+            }
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "description"
+            ],
+            "equals": "Fixture 說明"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "field_sources",
+              "description"
+            ],
+            "equals": {
+              "structure": "StringData",
+              "field": "NameString",
+              "offset": 78,
+              "size": 20,
+              "encoding": "utf-16le"
+            }
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "target_path"
+            ],
+            "equals": ".\\notes\\reader.txt"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "indicators"
+            ],
+            "equals": []
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "arguments"
+            ],
+            "equals": ""
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "errors"
+            ],
+            "text_contains": "truncated CommandLineArguments"
+          }
+        ]
+      }
+    },
+    {
+      "id": "script-plain",
+      "fixture": "script-plain",
+      "filename": "script-plain.js",
+      "label": "benign",
+      "expect": {
+        "static_status": "complete",
+        "root_stages": {
+          "format-analysis": "ok"
+        },
+        "artifact_count": 1,
+        "infected_artifacts": 0,
+        "yara_rules": [],
+        "checks": [
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "analyzer"
+            ],
+            "equals": "script"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "status"
+            ],
+            "equals": "no_match"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items"
+            ],
+            "equals": []
+          }
+        ],
+        "risk_score_min": 0,
+        "risk_score_max": 0,
+        "verdicts": [
+          "clean"
+        ]
+      }
+    },
+    {
+      "id": "script-js-literal",
+      "fixture": "script-js-literal",
+      "filename": "script-js-literal.js",
+      "label": "benign",
+      "expect": {
+        "static_status": "complete",
+        "root_stages": {
+          "format-analysis": "ok"
+        },
+        "artifact_count": 2,
+        "infected_artifacts": 0,
+        "yara_rules": [],
+        "checks": [
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "analyzer"
+            ],
+            "equals": "script"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "status"
+            ],
+            "equals": "complete"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "method"
+            ],
+            "equals": "javascript.atob"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "byte_start"
+            ],
+            "equals": 19
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "byte_end"
+            ],
+            "equals": 47
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "char_start"
+            ],
+            "equals": 19
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "char_end"
+            ],
+            "equals": 47
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "parent_sha256"
+            ],
+            "equals": "95be1d1f968b76031e82689ffa69cebd3a59e2e99f9ae61e85fb1a59c87f01ac"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "sha256"
+            ],
+            "equals": "8871821b9dffdca1e06340048f24c7a0b7371af283bc0d4e624a427b46e43179"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "size"
+            ],
+            "equals": 21
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "analysis_state"
+            ],
+            "equals": "submitted"
+          },
+          {
+            "path": [
+              "artifacts",
+              1,
+              "sha256"
+            ],
+            "equals": "8871821b9dffdca1e06340048f24c7a0b7371af283bc0d4e624a427b46e43179"
+          },
+          {
+            "path": [
+              "artifacts",
+              1,
+              "depth"
+            ],
+            "equals": 1
+          },
+          {
+            "path": [
+              "artifacts",
+              1,
+              "size"
+            ],
+            "equals": 21
+          },
+          {
+            "path": [
+              "artifacts",
+              1,
+              "extraction_source"
+            ],
+            "equals": "format-analysis"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "artifact_id"
+            ],
+            "equals_path": [
+              "artifacts",
+              1,
+              "artifact_id"
+            ]
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "extracted_outputs",
+              0,
+              "artifact_id"
+            ],
+            "equals_path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "artifact_id"
+            ]
+          },
+          {
+            "path": [
+              "artifacts",
+              1,
+              "parent_id"
+            ],
+            "equals_path": [
+              "root_artifact_id"
+            ]
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "sub_jobs_created"
+            ],
+            "equals": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "script-ps-literal",
+      "fixture": "script-ps-literal",
+      "filename": "script-ps-literal.ps1",
+      "label": "benign",
+      "expect": {
+        "static_status": "complete",
+        "root_stages": {
+          "format-analysis": "ok"
+        },
+        "artifact_count": 2,
+        "infected_artifacts": 0,
+        "yara_rules": [],
+        "checks": [
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "analyzer"
+            ],
+            "equals": "script"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "status"
+            ],
+            "equals": "complete"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "method"
+            ],
+            "equals": "powershell.from_base64_string"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "byte_start"
+            ],
+            "equals": 37
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "byte_end"
+            ],
+            "equals": 65
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "char_start"
+            ],
+            "equals": 37
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "char_end"
+            ],
+            "equals": 65
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "parent_sha256"
+            ],
+            "equals": "363f39d0fd937338c655ff651caf8185eb0a9a286a22204902707a40c5f05c84"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "sha256"
+            ],
+            "equals": "8871821b9dffdca1e06340048f24c7a0b7371af283bc0d4e624a427b46e43179"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "size"
+            ],
+            "equals": 21
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "analysis_state"
+            ],
+            "equals": "submitted"
+          },
+          {
+            "path": [
+              "artifacts",
+              1,
+              "sha256"
+            ],
+            "equals": "8871821b9dffdca1e06340048f24c7a0b7371af283bc0d4e624a427b46e43179"
+          },
+          {
+            "path": [
+              "artifacts",
+              1,
+              "depth"
+            ],
+            "equals": 1
+          },
+          {
+            "path": [
+              "artifacts",
+              1,
+              "size"
+            ],
+            "equals": 21
+          },
+          {
+            "path": [
+              "artifacts",
+              1,
+              "extraction_source"
+            ],
+            "equals": "format-analysis"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "artifact_id"
+            ],
+            "equals_path": [
+              "artifacts",
+              1,
+              "artifact_id"
+            ]
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "extracted_outputs",
+              0,
+              "artifact_id"
+            ],
+            "equals_path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items",
+              0,
+              "artifact_id"
+            ]
+          },
+          {
+            "path": [
+              "artifacts",
+              1,
+              "parent_id"
+            ],
+            "equals_path": [
+              "root_artifact_id"
+            ]
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "sub_jobs_created"
+            ],
+            "equals": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "script-js-variable",
+      "fixture": "script-js-variable",
+      "filename": "script-js-variable.js",
+      "label": "failure",
+      "expect": {
+        "static_status": "partial",
+        "root_stages": {
+          "format-analysis": "partial"
+        },
+        "artifact_count": 1,
+        "infected_artifacts": 0,
+        "yara_rules": [],
+        "checks": [
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "analyzer"
+            ],
+            "equals": "script"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "status"
+            ],
+            "equals": "partial"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "items"
+            ],
+            "equals": []
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "features",
+              "script_derivation",
+              "limitations"
+            ],
+            "includes": "unsupported_expression"
+          },
+          {
+            "path": [
+              "results",
+              "format_analysis",
+              "extracted_outputs"
+            ],
+            "equals": []
+          }
+        ]
+      }
+    }
+  ]
+}

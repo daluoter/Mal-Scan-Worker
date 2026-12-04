@@ -21,6 +21,7 @@ for (const extension of ['.ts', '.tsx']) {
 const { dynamicStatus, jobNeedsPassword, passwordTargetError, passwordTargets, shouldRefreshReport, stageCompleted } = require('../src/components/report/reportState.ts')
 const CoveragePanel = require('../src/components/report/AnalysisCoveragePanel.tsx').default
 const ArchiveExtractionPanel = require('../src/components/report/ArchiveExtractionPanel.tsx').default
+const FormatEvidencePanel = require('../src/components/report/FormatEvidencePanel.tsx').default
 const DynamicPanel = require('../src/components/report/DynamicAnalysisPanel.tsx').default
 const ArtifactTreePanel = require('../src/components/report/ArtifactTreePanel.tsx').default
 const YaraRulesPanel = require('../src/components/report/YaraRulesPanel.tsx').default
@@ -41,6 +42,92 @@ function report(overrides = {}) {
 function render(Component, props) {
     return renderToStaticMarkup(React.createElement(StaticRouter, { location: '/' }, React.createElement(Component, props)))
 }
+
+function renderFormat(analyzer, features, errors = [], childNodes = []) {
+    return render(FormatEvidencePanel, { format: { analyzer, features, errors }, childNodes })
+}
+
+test('PE renders bounded resource evidence and both overlay spans around the excluded certificate table', () => {
+    const first = { source: 'pe.overlay', offset: 1280, size: 8, inspected_bytes: 8, inspected_sha256: 'first-digest' }
+    const second = { source: 'pe.overlay', offset: 1328, size: 15, inspected_bytes: 0, limit_reason: 'overlay_byte_limit' }
+    const html = renderFormat('pe', {
+        resources: [{ source: 'pe.resource', type: 24, name: 'Demo<&', language: 1033, rva: 8320, offset: 1152,
+            size: 13, inspected_bytes: 13, inspected_sha256: 'resource-digest', content_hint: 'xml' }],
+        resource_limits: { max_entries: 64, inspected_resource_bytes: 13 },
+        overlay_regions: [first, second], overlay_evidence: first,
+        overlay: { present: true, excluded_certificate_table: { offset: 1288, size: 40, signature_verification: 'not_performed' } },
+    }, ['overlay_byte_limit'])
+    for (const value of ['Demo&lt;&amp;', '8320', '1152', 'resource-digest', '區段 1', '區段 2', '1328', '已檢查位元組',
+        '1288', '未驗證數位簽章', '資源筆數上限', '已達檔尾附加資料的位元組檢查上限']) assert.ok(html.includes(value), value)
+    assert.equal((html.match(/first-digest/g) || []).length, 1)
+    const onlyCertificate = renderFormat('pe', { overlay_regions: [], overlay: { present: false, excluded_certificate_table: {
+        offset: 1288, size: 40, signature_verification: 'not_performed',
+    } } })
+    assert.match(onlyCertificate, /未找到檔尾附加資料/)
+    assert.match(onlyCertificate, /未驗證數位簽章/)
+})
+
+test('PE accepts either legacy overlay shape without fabricating a digest or a signature check', () => {
+    const singular = renderFormat('pe', { overlay_evidence: { offset: 1024, inspected_sha256: 'singular-digest' } })
+    assert.match(singular, /singular-digest/)
+    const old = renderFormat('pe', { overlay: { present: true, offset: 1024, size: 23 }, resources: [{ type: 24, size: 18 }] })
+    assert.match(old, /1024/)
+    assert.doesNotMatch(old, /SHA-256|憑證表/)
+    assert.equal(renderFormat('pe', {}), '')
+    assert.equal(renderFormat('office', {}), '')
+})
+
+test('LNK keeps values with their recorded source and shows parser gaps without inventing legacy provenance', () => {
+    const html = renderFormat('lnk', { target_path: 'folder/<file>', arguments: '/read', field_sources: {
+        target_path: { structure: 'LinkInfo', field: 'BaseAndCommonPathSuffix', components: ['local_base_path', 'common_path_suffix'] },
+        arguments: { structure: 'StringData', field: 'CommandLineArguments', offset: 98, size: 10, encoding: 'utf-16le' },
+    }, working_dir: 'unobserved-default', limitations: ['ForceNoLinkInfo disables LinkInfo target selection.'] },
+    ['truncated ExtraData terminal or block size at byte 108'])
+    for (const value of ['folder/&lt;file&gt;', '組合來源', 'StringData', 'CommandLineArguments', '98', 'utf-16le',
+        '位元組 108', '旗標停用']) assert.ok(html.includes(value), value)
+    assert.doesNotMatch(html, /unobserved-default/)
+    const old = renderFormat('lnk', { arguments: 'stored-argument', file_size: 145 })
+    assert.match(old, /stored-argument/)
+    assert.match(old, /未記錄欄位來源/)
+    assert.doesNotMatch(old, /記錄的目標大小|145/)
+})
+
+test('script pairs decoded bytes with an actual child job and keeps submission separate from its scan status', () => {
+    const item = { method: 'javascript.atob', source: 'script-derived/javascript.atob/19-47', source_encoding: 'utf-8',
+        byte_start: 19, byte_end: 47, char_start: 17, char_end: 45, parent_sha256: 'source-hash', sha256: 'decoded-hash',
+        size: 21, artifact_id: 'child-artifact', filename: 'decoded-19.bin', analysis_state: 'submitted' }
+    const features = { script_type: 'javascript', script_derivation: { status: 'complete', items: [item], limits: { max_items: 8 } } }
+    const child = { id: 'child-artifact', job_id: 'child-job', sha256: 'decoded-hash', size: 21, analysis_status: 'partial' }
+    const linked = renderFormat('script', features, [], [child])
+    for (const value of ['decoded-19.bin', 'script-derived/javascript.atob/19-47', 'utf-8', '[19, 47)', '[17, 45)',
+        'source-hash', 'decoded-hash', '已送交分析', '子檔靜態分析狀態：部分完成', 'href="/jobs/child-job"', '衍生檔案數量上限']) {
+        assert.ok(linked.includes(value), value)
+    }
+    for (const nodes of [[], [{ ...child, id: 'sibling' }], [{ ...child, sha256: 'other' }], [{ ...child, size: 22 }]]) {
+        const unlinked = renderFormat('script', features, [], nodes)
+        assert.match(unlinked, /已送交分析/)
+        assert.match(unlinked, /子檔靜態分析結果尚未確認/)
+        assert.doesNotMatch(unlinked, /href=|子檔靜態分析狀態：部分完成/)
+    }
+})
+
+test('script renders old reports and distinguishes unsupported, unmatched and partial derivation', () => {
+    const old = renderFormat('script', { script_type: 'powershell', line_count: 0 })
+    assert.match(old, /未記錄靜態解碼結果/)
+    assert.doesNotMatch(old, /未找到支援的解碼運算式|子檔送交狀態/)
+    assert.match(renderFormat('script', { script_derivation: { status: 'no_match', items: [] } }), /未找到支援的解碼運算式/)
+    assert.match(renderFormat('script', { script_derivation: { status: 'unsupported', limitations: ['unsupported_script_type'] } }),
+        /腳本類型不支援靜態解碼/)
+    const errors = ['script_output_missing', 'script_output_identity_mismatch', 'script_output_metadata_mismatch',
+        'root_budget_unavailable', 'script_child_not_submitted', 'unsupported_expression', 'max depth 3 reached']
+    const partial = renderFormat('script', { script_derivation: { status: 'partial', limitations: ['unsupported_expression'],
+        items: [{ filename: 'decoded-19.bin', analysis_state: 'submission_failed' }] } }, errors)
+    assert.match(partial, /衍生狀態：部分完成/)
+    assert.match(partial, /子檔送交失敗/)
+    assert.match(partial, /已達分析深度上限/)
+    assert.equal((partial.match(/運算式超出靜態解碼支援範圍/g) || []).length, 1)
+    for (const code of errors) assert.ok(!partial.includes(code), code)
+})
 
 test('archive panel distinguishes a reported zero from missing depth-limited metrics', () => {
     const limited = render(ArchiveExtractionPanel, { report: report({

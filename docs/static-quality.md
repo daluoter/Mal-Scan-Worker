@@ -1,6 +1,6 @@
 # 靜態分析品質基準
 
-更新日期：2026-12-02（Asia/Taipei）。目標是讓偵測結果、分析範圍與子檔案證據可以重現及核對。
+更新日期：2026-12-04（Asia/Taipei）。目標是讓偵測結果、分析範圍與子檔案證據可以重現及核對。
 
 Q-06 本批修正 `office-embedded-pdf` 的三個 XML 子檔各加 4 分的問題。啟發式選出的 XOR 金鑰 `0x00` 會逐位元組保留原文，原本卻因 XML 命名空間含網址而被列為解碼證據。解碼器現在只嘗試非零金鑰。
 以原始 DOCX 的固定子檔重跑去混淆、IOC 與報告評分，`[Content_Types].xml`、`_rels/.rels`、`word/_rels/document.xml.rels` 皆移除多出的 XOR 分數，原始網址及其來源仍可查閱。真正以非零金鑰編碼的網址仍可還原，並保留來源、金鑰及既有 4 分。純文字對照也保留完整網址，移除了先前由零金鑰重複列出的網址網域。
@@ -171,6 +171,28 @@ poetry run python -m malscan_worker.quality \
 一般 worker CI 的 pytest 另外驗證固定樣本雜湊、原生 YARA 命中，以及能否拒絕
 遺失階段、重複階段、錯誤來源身份、失敗掃描及互相矛盾的 report 欄位。
 完整 ClamAV 容器基準與這些一般測試分開記錄。
+
+<a id="f05-quality"></a>
+
+## F-05 PE、LNK 與腳本驗收
+
+十個本機案例全部通過。七案應完整完成，三案應保留部分分析及原因。離線執行使用 ClamAV 1.4.3（固定測試庫 daily 28152）與 YARA 4.5.4。兩個腳本子檔的報告皆記錄 ClamAV 與 YARA 完成，SHA-256 均為 `8871821b9dffdca1e06340048f24c7a0b7371af283bc0d4e624a427b46e43179`。正式 Demo 的 F-05 部署及驗收仍待進行。固定輸入及預期欄位見[十個品質案例](../worker/quality/pe-lnk-script-v1.json)。
+
+| 測試對象 | 可在報告核對的結果 |
+| --- | --- |
+| PE 資源與 overlay | 一般 manifest 資源在原檔偏移 1152 處，共 54 bytes。另一個無進入點的測試檔，在資源內含 PE 檔頭，檔尾另有 22 bytes 的空 ZIP 結構。兩段各有來源位置與已讀 bytes 的 SHA-256。故意宣告過長的資源留下可讀範圍及 `resource_data_bounds`。 |
+| Windows 捷徑 | 正常相對路徑與網路分享路徑各能追溯到儲存欄位。故意截斷的捷徑保留前面已讀的相對路徑，引數欄位留下解析錯誤。整個測試只讀取捷徑內容。 |
+| JavaScript、PowerShell | 兩個常值分別解出同一份 21 bytes 的測試文字。可在父報告查到常值在原檔的位元組與字元位置、父子 SHA-256 及子檔 ID，再到子報告核對實際 ClamAV／YARA 階段。純文字賦值的 JS 產生零個子檔，以變數呼叫解碼器的案例列為部分分析。 |
+
+腳本的範圍從零起算，包含起點並排除終點與兩側引號。位元組位置從檔案開頭計算，字元位置從去除 BOM 後的文字開頭計算。此批只推導單行直接呼叫或簡單賦值中的標準 Base64 常值。程式碼中混有其他語法時，無法確認的運算式保留限制原因。完成子檔掃描的依據是該子檔報告列出的階段及結果。
+
+從 `worker` 目錄使用上方相同的 ClamAV／YARA 設定，執行下列命令。輸出目錄須為新路徑。
+
+```bash
+poetry run python -m malscan_worker.quality \
+  --manifest quality/pe-lnk-script-v1.json \
+  --output-dir "$(mktemp -d)/f05-results" --jobs 2
+```
 
 ## F-04 壓縮檔驗收
 

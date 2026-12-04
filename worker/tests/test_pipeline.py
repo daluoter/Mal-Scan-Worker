@@ -55,7 +55,7 @@ async def test_run_pipeline_success(mocker, tmp_path):
     test_file.write_bytes(b"test content")
 
     # Mock all external dependencies
-    mocker.patch(
+    download = mocker.patch(
         "malscan_worker.pipeline.download_file",
         new_callable=AsyncMock,
         return_value=test_file,
@@ -95,6 +95,7 @@ async def test_run_pipeline_success(mocker, tmp_path):
 
     result = await run_pipeline(job_data)
 
+    assert download.await_args.args[2] == job_data["original_filename"]
     assert result["job_id"] == job_id
     assert len(result["stages"]) == 3
     assert [stage["stage_name"] for stage in result["stages"]] == [

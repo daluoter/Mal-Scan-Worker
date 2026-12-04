@@ -72,6 +72,7 @@ def test_historical_v1_fixture_bytes_remain_reproducible():
         "unknown_check",
         "ambiguous_check",
         "bad_check_path",
+        "bad_reference_path",
         "bad_rules_hash",
     ],
 )
@@ -91,6 +92,8 @@ def test_invalid_corpus_cannot_silently_rebaseline(corpus, tmp_path, mutation):
         data["cases"][0]["expect"]["checks"] = [{"path": ["score"], "equals": 0, "min_length": 1}]
     elif mutation == "bad_check_path":
         data["cases"][0]["expect"]["checks"] = [{"path": [True], "equals": 0}]
+    elif mutation == "bad_reference_path":
+        data["cases"][0]["expect"]["checks"] = [{"path": ["file"], "equals_path": "artifacts"}]
     else:
         data["rules_sha256"] = "wrong-version"
     path = tmp_path / "corpus.json"
@@ -231,6 +234,22 @@ def test_successful_process_cannot_hide_missing_or_incorrect_format_evidence(cor
     incorrect = evaluate_report(case, report, source_sha256="a" * 64, source_size=31)
     assert incorrect["passed"] is False
     assert any("format evidence differs" in error for error in incorrect["errors"])
+
+
+@pytest.mark.parametrize("identity", ["child", "root", None])
+def test_report_generated_artifact_reference_resolves_to_expected_occurrence(corpus, identity):
+    case = copy.deepcopy(corpus["cases"][0])
+    case["expect"]["artifact_count"] = 2
+    case["expect"]["checks"] = [
+        {"path": ["results", "child_id"], "equals_path": ["artifacts", 1, "artifact_id"]}
+    ]
+    report = _report()
+    child = copy.deepcopy(report["artifacts"][0])
+    child.update(artifact_id="child", parent_id="root")
+    report["artifacts"].append(child)
+    report["results"] = {"child_id": identity} if identity is not None else {}
+    result = evaluate_report(case, report, source_sha256="a" * 64, source_size=31)
+    assert result["passed"] is (identity == "child")
 
 
 def test_successful_scan_with_different_rule_bytes_is_rejected(corpus):
