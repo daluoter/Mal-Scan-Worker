@@ -6,7 +6,7 @@
 
 每次貼上一整個 Bash 區塊，等回到提示字元並核對結果再繼續。若 Cloud Shell 斷線，重開後回第 1 節，它會告訴你已保存哪一個步驟。
 
-請使用能管理 `malscan-v2-poc` 的 Google Cloud Shell，以及能發布 `malscan-v2-demo` 的 Cloudflare 帳戶。這一輪更新掃描用的 Cloud Run Job 與 Pages 前端。第 3、4 節使用 Cloud Build 與 Artifact Registry；直到第 6 節正式上傳才會使用 Demo 掃描額度。
+請使用能管理 `malscan-v2-poc` 的 Google Cloud Shell，以及能發布 `malscan-v2-demo` 的 Cloudflare 帳戶。
 
 ## 1. 在 Cloud Shell 查目前版本與接續位置
 
@@ -406,7 +406,6 @@ Cloud Shell 的 `$HOME` 保存本批檢查點和固定版程式碼。以下只�
 
 看到兩個網址都印出「資產核對成功」，再接正式掃描。若剛發布時仍看到舊資產或查不到 ID，稍後讀回同一筆部署。若已出現 `Deployment complete!` 或留下 `pages-submit-intent`，保留該檔案，從本節第一段讀回。若顯示本批版本只存在於歷史清單，先確認是否發生其他部署或回退。需要還原報告頁時，在同一專案按第 2.2 節記下的舊部署 ID 找回原版本。
 
-
 ## 6. 用一次上傳驗收 PE、捷徑與腳本
 
 第 4.3 節已顯示「日常操作路徑已更新」、第 5 節也已核對正式網域資產後，再使用 Demo 上傳額度。整個驗收只需一個 ZIP。裡面有四個合成測試檔，各自提供不同的報告欄位。
@@ -446,7 +445,7 @@ Cloud Shell 的 `$HOME` 保存本批檢查點和固定版程式碼。以下只�
 
 ### 6.2 上傳一次並核對正式報告頁
 
-開啟正式 Demo，選取 `f05-smoke.zip`，上傳一次並保留原分頁。待工作完成，在同一個瀏覽器的來源樹打開下列四個檔案。若顯示配額已滿，依畫面上的重設時間接續。已有工作 ID 時，回原分頁查看該工作。 [正式 Demo 上傳頁](https://malscan-v2-demo.pages.dev)
+開啟正式 Demo，選取 `f05-smoke.zip`，上傳一次並保留原分頁。待工作完成，在同一個瀏覽器的來源樹打開下列四個檔案。配額按 UTC 計算。若出現 `daily_demo_limit_reached`，下一個日週期從台北時間 08:00 開始；若為 `monthly_demo_limit_reached`，下一個月週期從 UTC 月份更替當天的台北時間 08:00 開始。已有工作 ID 時，回原分頁查看該工作。 [正式 Demo 上傳頁](https://malscan-v2-demo.pages.dev)
 
 | 點開的子檔 | 在正式報告頁核對 |
 | --- | --- |
