@@ -220,6 +220,6 @@ scripts/enable-sandbox.sh
 
 本機已驗證 backend／worker／frontend 測試、真 PostgreSQL 預算與 attempt、真 ZIP／7z 不同密碼恢復、完整容器／S3 checkpoint，以及 Worker 與 Python dispatcher 的 HTTP 串接。測試數量、命令與證據邊界見[驗證紀錄](docs/v2-validation.md)；它們不取代 live provider 或實際帳單驗收。
 
-F-10 的三個 DOCX／ZIP 密碼案例與 F-11 的三個文件附件案例已完成限定雲端驗收。Q-06 的 PDF／Base64 和 Office XOR 修正也已通過限定雲端驗收。Q-05 預設規則包與 F-04 損壞 ZIP 已通過正式 Demo 驗收。F-05 的 PE 資源、捷徑目標與腳本衍生子檔已通過本機十案驗收，正式 Demo 部署與驗收待辦。 [F-05 品質案例](docs/static-quality.md#f05-quality) · [Office XOR 驗收摘要](docs/milestones/2026-11-23-office-xor-cloud-acceptance.json) · [路線圖](docs/roadmap.md)
+F-10 的三個 DOCX／ZIP 密碼案例與 F-11 的三個文件附件案例已完成限定雲端驗收。Q-06 的 PDF／Base64 和 Office XOR 修正也已通過限定雲端驗收。Q-05 預設規則包與 F-04 損壞 ZIP 已通過正式 Demo 驗收。F-05 的 PE 資源、捷徑目標與腳本衍生子檔已通過本機十案驗收，正式 Demo 待部署。 [F-05 部署與驗收手冊](docs/deploy-f05-formats.md) · [F-05 品質案例](docs/static-quality.md#f05-quality) · [Office XOR 驗收摘要](docs/milestones/2026-11-23-office-xor-cloud-acceptance.json) · [路線圖](docs/roadmap.md)
 
 DO 清理、長期成本、真實雲端回退、自動更新的剩餘驗收，以及 P0-19 安全通知的平台結案均持續追蹤。真實 CAPE 驗收待可用基礎設施。 [專案進度清單](docs/project-status.md)
