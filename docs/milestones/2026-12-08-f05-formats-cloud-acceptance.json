@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "observed_date_taipei": "2026-12-08",
+  "checklist_id": "F-05",
+  "scope": "Production Demo smoke ZIP covering PE, Windows shortcut, JavaScript and PowerShell format evidence",
+  "application_commit": "0413a2721b5d92e3bfa5242f451a7dd0cccedb4a",
+  "report": {
+    "source": "operator-provided section 6.3 root report verification summary",
+    "filename": "f05-smoke.zip",
+    "report_verified": true,
+    "archive_members": 4,
+    "decoded_children": 2,
+    "artifacts_with_clamav_and_yara": 7
+  },
+  "execution_image_comparison": {
+    "source": "operator-provided section 6.4 read-only correlation for the same root report",
+    "linked_executions": 1,
+    "matching_executions": 1,
+    "all_execution_images_match_candidate": true,
+    "execution_succeeded": true,
+    "correlation_complete": true
+  },
+  "pages": {
+    "report_view": {
+      "source": "explicit operator confirmation of all four section 6.2 checks",
+      "pe_resource_and_overlay_evidence_displayed": true,
+      "lnk_relative_path_and_field_source_displayed": true,
+      "javascript_source_range_displayed_and_decoded_child_report_opened": true,
+      "powershell_source_range_displayed_and_decoded_child_report_opened": true
+    }
+  },
+  "checklist_status": "completed_for_this_production_sample"
+}

@@ -176,7 +176,7 @@ poetry run python -m malscan_worker.quality \
 
 ## F-05 PE、LNK 與腳本驗收
 
-十個本機案例全部通過。七案應完整完成，三案應保留部分分析及原因。離線執行使用 ClamAV 1.4.3（固定測試庫 daily 28152）與 YARA 4.5.4。兩個腳本子檔的報告皆記錄 ClamAV 與 YARA 完成，SHA-256 均為 `8871821b9dffdca1e06340048f24c7a0b7371af283bc0d4e624a427b46e43179`。正式 Demo 的 F-05 部署及驗收仍待進行。[固定輸入及十個品質案例](../worker/quality/pe-lnk-script-v1.json) · [F-05 正式 Demo 部署與驗收](deploy-f05-formats.md)
+十個本機案例全部通過。七案應完整完成，三案應保留部分分析及原因。離線執行使用 ClamAV 1.4.3（固定測試庫 daily 28152）與 YARA 4.5.4。兩個腳本子檔的報告皆記錄 ClamAV 與 YARA 完成，SHA-256 均為 `8871821b9dffdca1e06340048f24c7a0b7371af283bc0d4e624a427b46e43179`。12/8 正式 Demo 的單一 ZIP 涵蓋其中四個案例，操作者確認四項畫面均符合預期，根報告及執行映像核對通過。 [正式驗收紀錄](milestones/2026-12-08-f05-formats-cloud-acceptance.json) · [固定輸入及十個品質案例](../worker/quality/pe-lnk-script-v1.json) · [F-05 正式 Demo 部署與驗收](deploy-f05-formats.md)
 
 | 測試對象 | 可在報告核對的結果 |
 | --- | --- |

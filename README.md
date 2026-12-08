@@ -8,6 +8,8 @@
 
 ## 目前里程碑
 
+**2026-12-08 F-05 通過正式 Demo 驗收。** 一次上傳 `f05-smoke.zip` 涵蓋 PE、Windows 捷徑、JavaScript 與 PowerShell。兩個腳本各自產生一個文字子檔，連同根檔共七個節點完成 ClamAV 與 YARA 掃描。操作者確認四個案例的畫面都符合預期。本次關聯的一筆成功執行使用 F-05 候選映像。 [正式驗收紀錄](docs/milestones/2026-12-08-f05-formats-cloud-acceptance.json)
+
 **2026-12-02 F-04 的損壞 ZIP 通過正式 Demo 驗收。** 報告列出第 2 項 `b-damaged.txt` 校驗失敗，仍可分別開啟前後兩個文字子檔的掃描結果。本次唯一關聯執行使用候選映像。 [部署手冊](docs/deploy-f04-archives.md) · [正式驗收紀錄](docs/milestones/2026-12-02-f04-archive-cloud-acceptance.json) · [其他壓縮檔本機案例](docs/static-quality.md#f-04-壓縮檔驗收)
 
 **2026-11-29 Q-05 預設 YARA 規則包通過正式 Demo 驗收。** 良性文字樣本的唯一一次執行使用了預期的候選映像。報告與正式頁面顯示規則集 `malscan-bundled-basic` 版本 `1.1.0`，共 5 檔／15 條。唯一命中 `network_iocs` 為資訊觀察，風險 0 分。維護者確認規則均為專案自編，授權欄位維持 `NOASSERTION`。逐檔停用已於本機驗證。 [驗收摘要](docs/milestones/2026-11-29-q05-yara-cloud-acceptance.json) · [規則維護手冊](docs/yara-rule-maintenance.md) · [進度清單](docs/project-status.md)
@@ -220,6 +222,6 @@ scripts/enable-sandbox.sh
 
 本機已驗證 backend／worker／frontend 測試、真 PostgreSQL 預算與 attempt、真 ZIP／7z 不同密碼恢復、完整容器／S3 checkpoint，以及 Worker 與 Python dispatcher 的 HTTP 串接。測試數量、命令與證據邊界見[驗證紀錄](docs/v2-validation.md)；它們不取代 live provider 或實際帳單驗收。
 
-F-10 的三個 DOCX／ZIP 密碼案例與 F-11 的三個文件附件案例已完成限定雲端驗收。Q-06 的 PDF／Base64 和 Office XOR 修正也已通過限定雲端驗收。Q-05 預設規則包與 F-04 損壞 ZIP 已通過正式 Demo 驗收。F-05 的 PE 資源、捷徑目標與腳本衍生子檔已通過本機十案驗收，正式 Demo 待部署。 [F-05 部署與驗收手冊](docs/deploy-f05-formats.md) · [F-05 品質案例](docs/static-quality.md#f05-quality) · [Office XOR 驗收摘要](docs/milestones/2026-11-23-office-xor-cloud-acceptance.json) · [路線圖](docs/roadmap.md)
+F-10 的三個 DOCX／ZIP 密碼案例與 F-11 的三個文件附件案例已完成限定雲端驗收。Q-06 的 PDF／Base64 和 Office XOR 修正也已通過限定雲端驗收。Q-05 預設規則包與 F-04 損壞 ZIP 已通過正式 Demo 驗收。F-05 的 PE 資源、捷徑目標與腳本衍生子檔已通過本機十案與正式 Demo 的四個格式案例。 [F-05 部署與驗收手冊](docs/deploy-f05-formats.md) · [F-05 品質案例](docs/static-quality.md#f05-quality) · [Office XOR 驗收摘要](docs/milestones/2026-11-23-office-xor-cloud-acceptance.json) · [路線圖](docs/roadmap.md)
 
 DO 清理、長期成本、真實雲端回退、自動更新的剩餘驗收，以及 P0-19 安全通知的平台結案均持續追蹤。真實 CAPE 驗收待可用基礎設施。 [專案進度清單](docs/project-status.md)
