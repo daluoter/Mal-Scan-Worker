@@ -389,13 +389,24 @@ async def test_cancelled_attempt_resumes_completed_stage_checkpoint(tmp_path):
     first.sequential_stages = [Interrupt()]
     with pytest.raises(asyncio.CancelledError):
         await first.run()
-    resumed = _runner(tmp_path, manifest, counter=counter)
+    events = []
+    resumed = _runner(
+        tmp_path,
+        manifest,
+        counter=counter,
+        on_stage_start=lambda: events.append("stage"),
+        on_final_report_start=lambda: events.append("final_report"),
+    )
     continuation = CountingStage()
     continuation.name = "continuation"
     resumed.sequential_stages = [continuation]
     await resumed.run(resume=True)
     assert len(counter.calls) == 1
     assert len(continuation.calls) == 1
+    assert events == ["stage", "final_report"]
+    events.clear()
+    await resumed.run(resume=True)
+    assert events == ["final_report"]
 
 
 @pytest.mark.asyncio

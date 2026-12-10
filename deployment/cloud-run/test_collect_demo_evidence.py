@@ -38,7 +38,17 @@ def execution(*, with_resources=True):
             "completionTime": "2026-10-14T15:12:00.566362Z",
             "succeededCount": 1,
             "conditions": [
-                {"type": "Completed", "status": "True", "message": "not exported"}
+                {"type": "Completed", "status": "True", "message": "not exported"},
+                {
+                    "type": "ResourcesAvailable",
+                    "status": "True",
+                    "lastTransitionTime": "2026-10-14T15:08:13.217232Z",
+                },
+                {
+                    "type": "Started",
+                    "status": "True",
+                    "lastTransitionTime": "2026-10-14T15:10:58.286610Z",
+                },
             ],
         },
     }
@@ -227,6 +237,12 @@ class InventoryTests(unittest.TestCase):
         self.assertAlmostEqual(
             item["elapsed_created_to_completion_seconds"], 238.074908
         )
+        self.assertEqual(item["platform_started_at"], "2026-10-14T15:10:58.286610Z")
+        self.assertNotEqual(item["platform_started_at"], item["start_time"])
+        self.assertEqual(item["elapsed_created_to_started_seconds"], 175.795156)
+        self.assertEqual(
+            item["elapsed_resources_available_to_started_seconds"], 165.069378
+        )
         envelope = result["resource_time_envelope"]
         self.assertAlmostEqual(envelope["vcpu_seconds"], 430.215726)
         self.assertAlmostEqual(envelope["gib_seconds"], 860.431452)
@@ -234,6 +250,37 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(envelope["coverage"], "complete")
         self.assertFalse(envelope["is_billable_usage"])
         self.assertNotIn("not exported", json.dumps(result))
+
+    def test_platform_intervals_require_unambiguous_positive_in_window_transitions(self):
+        for status, timestamp in (
+            ("False", "2026-10-14T15:10:58Z"),
+            ("True", "invalid"),
+            ("True", "2026-10-14T15:13:00Z"),  # after completion
+        ):
+            with self.subTest(status=status, timestamp=timestamp):
+                row = execution()
+                row["status"]["conditions"][-1].update(
+                    status=status, lastTransitionTime=timestamp
+                )
+                record = collector.summarize_executions([row], 200)["executions"][0]
+                self.assertIsNone(record["platform_started_at"])
+                self.assertIsNone(
+                    record["elapsed_resources_available_to_started_seconds"]
+                )
+                self.assertIsNone(record["elapsed_created_to_started_seconds"])
+
+        row = execution()
+        transitions = row["status"]["conditions"]
+        transitions[-1]["lastTransitionTime"] = "2026-10-14T15:08:10Z"
+        record = collector.summarize_executions([row], 200)["executions"][0]
+        self.assertIsNone(record["elapsed_resources_available_to_started_seconds"])
+        transitions.append(dict(transitions[-1]))
+        record = collector.summarize_executions([row], 200)["executions"][0]
+        self.assertIsNone(record["platform_started_at"])
+        row["status"]["conditions"] = []
+        record = collector.summarize_executions([row], 200)["executions"][0]
+        self.assertIsNone(record["platform_started_at"])
+        self.assertIsNone(record["elapsed_resources_available_to_started_seconds"])
 
     def test_missing_historic_resources_not_filled_from_current_job(self):
         result = collector.summarize_executions([execution(with_resources=False)], 200)
@@ -399,6 +446,19 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(root["successful_entrypoint_log_count"], 3)
         self.assertEqual(root["observed_unique_execution_count"], 2)
         self.assertEqual(root["dispatch_ids"], sorted([DISPATCH_ID, JOB_IDS[1]]))
+        self.assertEqual(
+            root["dispatch_executions"],
+            [
+                {
+                    "dispatch_id": JOB_IDS[1],
+                    "execution_name": "malscan-v2-static-demo-second",
+                },
+                {
+                    "dispatch_id": DISPATCH_ID,
+                    "execution_name": "malscan-v2-static-demo-first",
+                },
+            ],
+        )
         self.assertEqual(root["batch_analysis_statuses"], ["partial"])
         self.assertEqual(root["first_success_log_at"], "2026-10-15T03:00:00Z")
         self.assertEqual(root["last_success_log_at"], "2026-10-15T03:01:00Z")
@@ -419,7 +479,26 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(root["records_without_execution_name"], 1)
         self.assertEqual(root["observed_unique_execution_count"], 0)
         self.assertEqual(root["dispatch_ids"], [])
+        self.assertEqual(root["dispatch_executions"], [])
         self.assertEqual(result["ignored_records"], 3)
+
+    def test_separately_observed_dispatch_and_execution_do_not_imply_a_link(self):
+        payload = {"job_id": JOB_IDS[0], "success": True}
+        rows = [
+            {"jsonPayload": {**payload, "dispatch_id": DISPATCH_ID}},
+            {
+                "jsonPayload": {**payload, "dispatch_id": "invalid"},
+                "labels": {
+                    "run.googleapis.com/execution_name": "malscan-v2-static-demo-first"
+                },
+            },
+        ]
+        root = collector.summarize_job_logs(rows, JOB_IDS, 20, "from", "through")[
+            "roots"
+        ][0]
+        self.assertEqual(root["dispatch_ids"], [DISPATCH_ID])
+        self.assertEqual(root["execution_names"], ["malscan-v2-static-demo-first"])
+        self.assertEqual(root["dispatch_executions"], [])
 
     def test_job_id_validation_precedes_all_cloud_reads(self):
         for job_ids in (

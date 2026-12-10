@@ -14,6 +14,19 @@ export class CloudTransport {
 
     private key(jobId: string): string { return `malscan:cloud:${this.baseUrl}:${jobId}` }
 
+    private clientUploadTiming(rootId: string): Report['client_upload_timing'] {
+        try {
+            const raw = this.storage.getItem(this.key(`${rootId}:upload-timing`))
+            if (!raw) return undefined
+            const { request_started_at_ms, response_received_at_ms, round_trip_ms } = JSON.parse(raw)
+            if ([request_started_at_ms, response_received_at_ms, round_trip_ms].every(
+                (value) => Number.isSafeInteger(value) && value >= 0) && response_received_at_ms >= request_started_at_ms) {
+                return { request_started_at_ms, response_received_at_ms, round_trip_ms }
+            }
+        } catch { /* A missing observation should never block reading a report. */ }
+        return undefined
+    }
+
     private ownership(jobId: string): Ownership {
         if (!UUID.test(jobId)) throw new Error('Demo 工作 ID 無效。')
         let text: string | null
@@ -54,10 +67,20 @@ export class CloudTransport {
         this.storage.setItem(this.key(ticket.job_id), JSON.stringify({ rootId: ticket.job_id, capability: ticket.capability_token }))
         // The browser supplies Content-Length; forbidden request headers are not set manually.
         try {
+            const started = performance.now()
             const uploaded = await this.request<UploadResponse>('/api/v1/files', {
                 method: 'POST', headers: { Authorization: `Bearer ${ticket.token}`, 'Content-Type': 'application/octet-stream' }, body: file,
             })
+            const received = performance.now()
             if (uploaded.job_id !== ticket.job_id) throw new Error('Demo 上傳工作 ID 不符。')
+            // This round trip includes dispatch and reading the receipt. It overlaps server timing.
+            try {
+                this.storage.setItem(this.key(`${ticket.job_id}:upload-timing`), JSON.stringify({
+                    request_started_at_ms: Math.round(performance.timeOrigin + started),
+                    response_received_at_ms: Math.round(performance.timeOrigin + received),
+                    round_trip_ms: Math.round(received - started),
+                }))
+            } catch { /* Ownership was saved before upload; telemetry is best effort. */ }
             return uploaded
         } catch (error) {
             // Keep the original job reachable even when the upload response is lost.
@@ -96,21 +119,26 @@ export class CloudTransport {
         return root
     }
 
-    private async readReport(ownership: Ownership, root: JobStatus): Promise<Report> {
-        const report = await this.request<Report>(`/api/v1/reports/${ownership.rootId}`, { headers: this.headers(ownership) })
+    private async readReport(ownership: Ownership, legacyStatus?: JobStatus) {
+        const { control_status, ...report } = await this.request<Report & { control_status?: Omit<JobStatus, 'timing'> }>(
+            `/api/v1/reports/${ownership.rootId}`, { headers: this.headers(ownership) })
         if (report.job_id !== ownership.rootId) throw new Error('Demo 報告工作 ID 不符。')
+        if (control_status && control_status.job_id !== ownership.rootId) throw new Error('Demo 報告狀態的工作 ID 不符。')
+        const root = control_status ? { ...control_status, timing: report.timing }
+            : legacyStatus ?? await this.rootStatus(ownership)
         this.reports.set(ownership.rootId, report)
         if (root.status === 'password_required') this.passwordSnapshots.set(ownership.rootId, this.passwordSnapshotKey(root))
+        else this.passwordSnapshots.delete(ownership.rootId)
+        this.register(ownership, root.password_required_artifacts ?? [])
         this.register(ownership, report.child_jobs.map((child) => child.job_id))
         const visit = (node: ArtifactTreeNode) => { if (node.job_id) this.register(ownership, [node.job_id]); node.children.forEach(visit) }
         if (report.artifact_tree) visit(report.artifact_tree)
-        return report
+        return { report, root }
     }
 
     async getReport(jobId: string): Promise<Report> {
         const ownership = this.ownership(jobId)
-        const root = await this.rootStatus(ownership)
-        const report = await this.readReport(ownership, root)
+        const { report, root } = await this.readReport(ownership)
         report.password_required_artifacts = root.status === 'password_required' ? root.password_required_artifacts ?? [] : []
         report.job_status = root.status
         report.execution_active = root.dispatch_uncertain ? null : root.status === 'queued' || root.status === 'scanning'
@@ -121,7 +149,7 @@ export class CloudTransport {
         report.total_password_submissions = root.total_password_submissions
         report.legacy_password_submissions = root.legacy_password_submissions
         report.report_complete = root.status === 'done' && report.report_complete === true
-        if (jobId === ownership.rootId) return report
+        if (jobId === ownership.rootId) return { ...report, client_upload_timing: this.clientUploadTiming(ownership.rootId) }
         const artifact = report.artifacts?.find((item) => item.artifact_id === jobId)
         if (!artifact?.report) {
             const error = new Error('此子檔尚未建立可閱讀的報告；已保留根工作報告。') as Error & { status?: number }
@@ -154,14 +182,18 @@ export class CloudTransport {
 
     async getJobStatus(jobId: string): Promise<JobStatus> {
         const ownership = this.ownership(jobId)
-        const root = await this.rootStatus(ownership)
+        let root = await this.rootStatus(ownership)
         let previous = this.reports.get(ownership.rootId)
         let unavailable = false
         if (root.report_available && (
             (root.status === 'password_required' && this.passwordSnapshots.get(ownership.rootId) !== this.passwordSnapshotKey(root))
             || (jobId !== ownership.rootId && this.childStatus(root, previous, jobId) === 'scanning' && root.status !== 'queued' && root.status !== 'scanning')
         )) {
-            try { previous = await this.readReport(ownership, root) } catch (error) {
+            try {
+                const snapshot = await this.readReport(ownership, root)
+                previous = snapshot.report
+                root = snapshot.root
+            } catch (error) {
                 if (root.status !== 'password_required') throw error
                 // The signed status remains useful, but an old snapshot cannot
                 // tell whether the most recent credential was rejected.
@@ -174,7 +206,9 @@ export class CloudTransport {
         const authorized = previous ? { ...previous, job_status: root.status,
             password_required_artifacts: root.status === 'password_required' ? root.password_required_artifacts ?? [] : [] } : undefined
         const target = authorized ? passwordTargets(authorized).find((item) => item.jobId === jobId) : undefined
-        return { ...root, job_id: jobId, parent_job_id: jobId === ownership.rootId ? null : ownership.rootId, status,
+        const { timing, ...shared } = root
+        return { ...shared, ...(jobId === ownership.rootId && timing ? { timing } : {}),
+            job_id: jobId, parent_job_id: jobId === ownership.rootId ? null : ownership.rootId, status,
             ...(counts ? { password_attempts: counts.attempts_used, password_attempts_remaining: counts.attempts_remaining } : {}),
             password_target: target ? { filename: target.filename, path: target.path } : undefined,
             error_message: unavailable ? '無法取得最新密碼驗證結果，正在重新查詢。'

@@ -108,7 +108,7 @@ async function runtime(extra = {}) {
   });
   const owned = (ticket, path, init = {}) => fetch(path, {...init, headers: {authorization: 'Bearer ' + ticket.capability_token, ...init.headers}});
   const row = async id => (await sql.exec('SELECT * FROM jobs WHERE id = ?', id))[0];
-  const publish = async (ticket, status, artifactIds = [], revision = 1) => {
+  const publish = async (ticket, status, artifactIds = [], revision = 1, timing) => {
     const job = await row(ticket.job_id);
     const report = {report_schema_version: 'mswr-report-v3', job_id: job.id, analysis_attempt_id: job.attempt_id,
       job_status: status, analysis: {static: {status: status === 'done' ? 'complete' : 'partial'}, dynamic: {status: 'disabled'}}};
@@ -117,7 +117,7 @@ async function runtime(extra = {}) {
     await resultStore.put(reportKey, body);
     const payload = {status_version: 1, job_id: job.id, attempt_id: job.attempt_id, dispatch_id: job.dispatch_id,
       sequence: job.dispatch_sequence, manifest_sha256: job.manifest_sha256, status, report_key: reportKey,
-      report_sha256: hash(body), password_required_artifacts: artifactIds, error_code: null};
+      report_sha256: hash(body), password_required_artifacts: artifactIds, error_code: null, timing};
     await resultStore.put(job.status_key, JSON.stringify(signed(payload)));
     return {job, report, payload, reportKey};
   };
@@ -168,6 +168,12 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
     await suite.test('20 MB stream uses native R2 SHA256 checksum, dispatches exactly once', async () => {
       const body = Buffer.alloc(20_000_000, 0x41);
       const ticket = await r.ticket(body, '檔案.bin');
+      const ownedStatus = async () => (await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`)).json();
+      const empty = (await ownedStatus()).timing;
+      assert.equal(empty.dispatch_sequence, 0);
+      for (const [field, value] of Object.entries(empty)) {
+        if (field !== 'schema_version' && field !== 'dispatch_sequence') assert.equal(value, null, field);
+      }
       const response = await r.upload(ticket, body);
       assert.equal(response.status, 201, await response.clone().text());
       const uploaded = await response.json(); assert.equal(uploaded.status, 'queued'); assert.equal(uploaded.sha256, hash(body));
@@ -187,12 +193,33 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
       assert.equal((await r.fetch(`/api/v1/jobs/${ticket.job_id}`)).status, 401);
       assert.equal((await r.owned({...ticket, capability_token: randomBytes(32).toString('hex')}, `/api/v1/jobs/${ticket.job_id}`)).status, 404);
       assert.equal((await r.owned(ticket, `/api/v1/reports/${ticket.job_id}`)).status, 409);
-      const published = await r.publish(ticket, 'done');
+      const dispatched = (await ownedStatus()).timing;
+      assert.equal(dispatched.dispatch_id, job.dispatch_id);
+      assert.equal(dispatched.dispatch_sequence, 1);
+      assert.ok(Number.isSafeInteger(dispatched.upload_started_at_ms));
+      assert.ok(dispatched.upload_completed_at_ms >= dispatched.upload_started_at_ms);
+      assert.ok(dispatched.dispatch_requested_at_ms >= dispatched.upload_completed_at_ms);
+      assert.ok(dispatched.dispatch_accepted_at_ms >= dispatched.dispatch_requested_at_ms);
+      assert.equal(dispatched.worker, null);
+      assert.equal(dispatched.status_published_at_ms, null);
+      assert.equal(dispatched.status_committed_at_ms, null);
+      const worker = {schema_version: 1, worker_entered_at_ms: 1000, first_stage_started_at_ms: 1010,
+        final_report_started_at_ms: 1020, final_report_saved_at_ms: 1030};
+      const published = await r.publish(ticket, 'done', [], 1, {...worker, private_field: 'ignored'});
       const report = await r.owned(ticket, `/api/v1/reports/${ticket.job_id}`);
       assert.equal(report.status, 200);
       const received = await report.json();
       assert.deepEqual(received.analysis, published.report.analysis);
+      const completed = (await ownedStatus()).timing;
+      assert.deepEqual(received.timing, completed);
+      assert.deepEqual(completed.worker, worker);
+      assert.equal(completed.status_published_at_ms, (await r.resultStore.head(job.status_key)).uploaded.getTime());
+      assert.ok(Number.isSafeInteger(completed.status_committed_at_ms));
       assert.equal(received.job_status, 'done'); assert.equal(received.execution_active, false);
+      assert.equal(received.control_status.job_id, ticket.job_id);
+      assert.equal(received.control_status.status, 'done');
+      assert.equal(received.control_status.total_password_submissions, 0);
+      assert.ok(!Object.hasOwn(received.control_status, 'timing'));
       assert.equal((await r.resultStore.get(`controls/${job.id}/${job.dispatch_id}.json`)), null);
       await r.resultStore.put(published.reportKey, JSON.stringify({...published.report, job_id: randomUUID()}));
       assert.equal((await r.owned(ticket, `/api/v1/reports/${ticket.job_id}`)).status, 502);
@@ -290,7 +317,11 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
       assert.equal((await r.upload(ticket, Buffer.from('wrong___'))).status, 400);
       assert.equal((await r.upload(ticket, Buffer.from('expected'))).status, 409);
       assert.equal(await r.uploadStore.get(`uploads/${ticket.job_id}/source`), null);
-      assert.equal((await r.row(ticket.job_id)).status, 'failed');
+      const job = await r.row(ticket.job_id);
+      assert.equal(job.status, 'failed');
+      assert.ok(Number.isSafeInteger(job.upload_started_at_ms));
+      assert.equal(job.upload_completed_at_ms, null);
+      assert.equal(job.dispatch_requested_at_ms, null);
     });
     await suite.test('expired authorization has no writes', async () => {
       const body = Buffer.from('x'), ticket = await r.ticket(body);
@@ -304,7 +335,8 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
       const body = Buffer.from('encrypted archive placeholder'), ticket = await r.ticket(body);
       assert.equal((await r.upload(ticket, body)).status, 201);
       const child = '00000000-0000-5000-8000-000000000001';
-      const before = await r.publish(ticket, 'password_required', [child]);
+      const before = await r.publish(ticket, 'password_required', [child], 1,
+        {schema_version: 1, worker_entered_at_ms: 100});
       const required = await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`);
       assert.equal(required.status, 200);
       assert.deepEqual((await required.json()).password_required_artifacts, [child]);
@@ -314,6 +346,17 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
       const next = await r.row(ticket.job_id); assert.equal(next.attempt_id, before.job.attempt_id);
       assert.equal(next.manifest_sha256, before.job.manifest_sha256); assert.notEqual(next.dispatch_id, before.job.dispatch_id);
       assert.equal(next.password_attempts, 1); assert.equal(next.dispatch_sequence, 2);
+      const resumedTiming = (await (await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`)).json()).timing;
+      assert.equal(resumedTiming.upload_completed_at_ms, before.job.upload_completed_at_ms);
+      assert.equal(resumedTiming.dispatch_id, next.dispatch_id);
+      assert.equal(resumedTiming.worker, null);
+      assert.equal(resumedTiming.status_published_at_ms, null);
+      assert.equal(resumedTiming.status_committed_at_ms, null);
+      const oldReport = await (await r.owned(ticket, `/api/v1/reports/${ticket.job_id}`)).json();
+      assert.ok(!Object.hasOwn(oldReport, 'timing'));
+      assert.ok(!Object.hasOwn(oldReport.control_status, 'timing'));
+      assert.equal(oldReport.control_status.status, 'queued');
+      assert.equal(oldReport.control_status.password_attempts_by_artifact[child].attempts_used, 1);
       const envelope = await (await r.resultStore.get(`controls/${next.id}/${next.dispatch_id}.json`)).json();
       const control = JSON.parse(envelope.payload);
       assert.equal(control.resume, true); assert.equal(control.passwords[child], 'hidden-local-password');
@@ -348,6 +391,9 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
       const response = await r.upload(ticket, body);
       const uploaded = await response.json(); assert.equal(uploaded.dispatch_uncertain, true);
       const count = r.calls.length;
+      const uncertain = (await (await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`)).json()).timing;
+      assert.ok(Number.isSafeInteger(uncertain.dispatch_requested_at_ms));
+      assert.equal(uncertain.dispatch_accepted_at_ms, null);
       assert.equal((await r.upload(ticket, body)).status, 409); assert.equal(r.calls.length, count);
       const published = await r.publish(ticket, 'done');
       const bad = signed(published.payload); bad.hmac_sha256 = '0'.repeat(64);
@@ -384,16 +430,21 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
         assert.equal((await upload).status, 201);
         const job = await r.row(ticket.job_id);
         assert.equal(job.status, 'done'); assert.equal(job.error_code, null);
+        assert.ok(Number.isSafeInteger(job.status_committed_at_ms));
+        if (reject) assert.equal(job.dispatch_accepted_at_ms, null);
+        else assert.ok(job.dispatch_accepted_at_ms >= job.status_committed_at_ms);
       }
       r.setReject(false);
     });
     await suite.test('older signed report revision cannot overwrite a newer partial or a terminal report', async () => {
       const body = Buffer.from('monotonic snapshots'), ticket = await r.ticket(body);
       await r.upload(ticket, body);
-      const current = await r.publish(ticket, 'scanning', [], 2);
+      const timing = {schema_version: 1, worker_entered_at_ms: 200, first_stage_started_at_ms: 220};
+      const current = await r.publish(ticket, 'scanning', [], 2, timing);
       await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`);
-      const old = await r.publish(ticket, 'scanning', [], 1);
-      await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`);
+      const old = await r.publish(ticket, 'scanning', [], 1, {schema_version: 1, worker_entered_at_ms: 190});
+      const observed = await (await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`)).json();
+      assert.deepEqual(observed.timing.worker, timing);
       assert.equal((await r.row(ticket.job_id)).accepted_report_key, current.reportKey);
       await r.publish(ticket, 'done', [], 3);
       await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`);
@@ -669,5 +720,29 @@ test('existing durable SQLite jobs and quotas survive the keyless schema migrati
       body: JSON.stringify({bytes: 1, filename: 'x', sha256: hash('x')})});
     assert.equal(response.status, 429);
     assert.equal((await response.json()).error.code, 'daily_demo_limit_reached');
+  } finally {await r.mf.dispose();}
+});
+
+test('retained completed jobs migrate without reconstructing unknown timing from a later poll', async () => {
+  const r = await runtime();
+  try {
+    const body = Buffer.from('retained prior to timing'), ticket = await r.ticket(body);
+    await r.upload(ticket, body);
+    await r.publish(ticket, 'done');
+    const report = () => r.owned(ticket, `/api/v1/reports/${ticket.job_id}`).then(response => response.json());
+    const before = await report();
+    for (const column of ['upload_started_at_ms', 'upload_completed_at_ms', 'dispatch_requested_at_ms',
+      'dispatch_accepted_at_ms', 'status_published_at_ms', 'status_committed_at_ms', 'worker_timing']) {
+      await r.sql.exec(`ALTER TABLE jobs DROP COLUMN ${column}`);
+    }
+    await r.restart();
+    const after = await report();
+    assert.equal(after.job_status, 'done');
+    assert.equal(after.timing.dispatch_id, before.timing.dispatch_id);
+    assert.equal(after.timing.dispatch_sequence, 1);
+    assert.equal(after.timing.worker, null);
+    for (const [field, value] of Object.entries(after.timing)) {
+      if (field.endsWith('_at_ms')) assert.equal(value, null, field);
+    }
   } finally {await r.mf.dispose();}
 });

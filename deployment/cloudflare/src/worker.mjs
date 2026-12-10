@@ -10,6 +10,20 @@ const encoder = new TextEncoder();
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const ARTIFACT = /^[a-f0-9]{8}-[a-f0-9]{4}-[45][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const HEX = /^[a-f0-9]{64}$/;
+const TIMING_COLUMNS = ['upload_started_at_ms', 'upload_completed_at_ms', 'dispatch_requested_at_ms',
+  'dispatch_accepted_at_ms', 'status_published_at_ms', 'status_committed_at_ms'];
+const WORKER_TIMESTAMPS = ['worker_entered_at_ms', 'first_stage_started_at_ms',
+  'final_report_started_at_ms', 'final_report_saved_at_ms'];
+function workerTiming(timing) {
+  if (timing?.schema_version !== 1) return null;
+  const points = WORKER_TIMESTAMPS.filter(field => Number.isSafeInteger(timing[field]) && timing[field] >= 0);
+  return points.length ? {schema_version: 1, ...Object.fromEntries(points.map(field => [field, timing[field]]))} : null;
+}
+function jobTiming(row) {
+  return {schema_version: 1, dispatch_id: row.dispatch_id, dispatch_sequence: row.dispatch_sequence,
+    ...Object.fromEntries(TIMING_COLUMNS.map(field => [field, row[field]])),
+    worker: row.worker_timing ? JSON.parse(row.worker_timing) : null};
+}
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status, headers: {'content-type': 'application/json', 'cache-control': 'no-store'},
 });
@@ -153,10 +167,15 @@ export class DemoControl extends DurableObject {
     const columns = new Set(this.sql.exec('PRAGMA table_info(jobs)').toArray().map(column => column.name));
     if (!columns.has('dispatch_request_sha256')) this.sql.exec('ALTER TABLE jobs ADD COLUMN dispatch_request_sha256 TEXT');
     if (!columns.has('dispatch_claimed_at')) this.sql.exec('ALTER TABLE jobs ADD COLUMN dispatch_claimed_at INTEGER');
-    // Older deployments only recorded a root-wide total. Keep that audit total
-    // and snapshot its unattributable part once; never invent per-file history
-    // or reset the independent daily/monthly execution admission counters.
     this.ctx.storage.transactionSync(() => {
+      // Retained rows have no observations for milestones that predate this version.
+      for (const column of TIMING_COLUMNS) {
+        if (!columns.has(column)) this.sql.exec(`ALTER TABLE jobs ADD COLUMN ${column} INTEGER`);
+      }
+      if (!columns.has('worker_timing')) this.sql.exec('ALTER TABLE jobs ADD COLUMN worker_timing TEXT');
+      // Older deployments only recorded a root-wide total. Keep that audit total
+      // and snapshot its unattributable part once; never invent per-file history
+      // or reset the independent daily/monthly execution admission counters.
       if (!columns.has('password_attempts_by_artifact')) this.sql.exec("ALTER TABLE jobs ADD COLUMN password_attempts_by_artifact TEXT NOT NULL DEFAULT '{}'");
       if (!columns.has('legacy_password_submissions')) {
         this.sql.exec('ALTER TABLE jobs ADD COLUMN legacy_password_submissions INTEGER NOT NULL DEFAULT 0');
@@ -237,7 +256,7 @@ export class DemoControl extends DurableObject {
       if (row.ticket_consumed) return error('upload_credential_used', 409);
       if (input.validation_error) return error(input.validation_error, input.validation_status);
       if (row.bytes !== input.bytes) return error('upload_size_not_authorized', 400);
-      this.sql.exec("UPDATE jobs SET ticket_consumed = 1, status = 'uploading' WHERE id = ?", row.id);
+      this.sql.exec("UPDATE jobs SET ticket_consumed = 1, status = 'uploading', upload_started_at_ms = ? WHERE id = ?", Date.now(), row.id);
       return json({job_id: row.id, source_key: `uploads/${row.id}/source`, bytes: row.bytes, sha256: row.sha256, filename: row.filename, expires_at: row.expires_at});
     });
   }
@@ -263,7 +282,10 @@ export class DemoControl extends DurableObject {
         counts[target] = (counts[target] ?? 0) + 1;
       }
       this.reserve('executions');
-      this.sql.exec("UPDATE jobs SET status = 'dispatching', dispatch_id = ?, dispatch_sequence = ?, dispatch_deadline_at = ?, dispatch_request_sha256 = NULL, dispatch_claimed_at = NULL, accepted_revision = 0, password_attempts = password_attempts + ?, password_attempts_by_artifact = ? WHERE id = ?",
+      this.sql.exec(`UPDATE jobs SET status = 'dispatching', dispatch_id = ?, dispatch_sequence = ?, dispatch_deadline_at = ?,
+        dispatch_request_sha256 = NULL, dispatch_claimed_at = NULL, dispatch_requested_at_ms = NULL, dispatch_accepted_at_ms = NULL,
+        status_published_at_ms = NULL, status_committed_at_ms = NULL, worker_timing = NULL,
+        accepted_revision = 0, password_attempts = password_attempts + ?, password_attempts_by_artifact = ? WHERE id = ?`,
         dispatch, sequence, Date.now() + 1200000, passwords ? 1 : 0, JSON.stringify(counts), row.id);
     });} catch (exception) {
       if (!passwords && ['daily_demo_limit_reached', 'monthly_demo_limit_reached'].includes(exception.message)) {
@@ -292,13 +314,14 @@ export class DemoControl extends DurableObject {
         dispatch_id: dispatch, sequence, manifest_key: row.manifest_key,
         control_key: controlKey, status_key: statusKey, report_key: row.report_key};
       const envelope = await signedDomain(this.env, payload, DISPATCH_DOMAIN);
-      this.sql.exec('UPDATE jobs SET dispatch_request_sha256 = ? WHERE id = ? AND dispatch_id = ?', await sha(envelope.payload), row.id, dispatch);
+      this.sql.exec('UPDATE jobs SET dispatch_request_sha256 = ?, dispatch_requested_at_ms = ? WHERE id = ? AND dispatch_id = ?',
+        await sha(envelope.payload), Date.now(), row.id, dispatch);
       dispatched = true;
       const operation = await runJob(this.env, envelope);
-      this.sql.exec(`UPDATE jobs SET operation_name = ?,
+      this.sql.exec(`UPDATE jobs SET operation_name = ?, dispatch_accepted_at_ms = ?,
         status = CASE WHEN status = 'dispatching' THEN 'queued' ELSE status END,
         error_code = CASE WHEN status = 'dispatching' THEN NULL ELSE error_code END
-        WHERE id = ? AND dispatch_id = ?`, operation, row.id, dispatch);
+        WHERE id = ? AND dispatch_id = ?`, operation, Date.now(), row.id, dispatch);
     } catch {
       this.sql.exec("UPDATE jobs SET status = ?, error_code = ? WHERE id = ? AND dispatch_id = ? AND status = 'dispatching'",
         dispatched ? 'dispatch_uncertain' : 'failed', dispatched ? 'job_dispatch_uncertain' : 'job_preparation_failed', row.id, dispatch);
@@ -347,6 +370,8 @@ export class DemoControl extends DurableObject {
     if (!Number.isSafeInteger(revision) || revision < 0) throw new Error('invalid_signed_status');
     const timedOut = status.status === 'scanning' && row.dispatch_deadline_at && row.dispatch_deadline_at <= Date.now();
     const code = timedOut ? 'analysis_status_timeout' : status.status === 'failed' ? 'analysis_failed' : null;
+    const terminal = ['done', 'password_required', 'failed'].includes(status.status);
+    const timing = workerTiming(status.timing);
     // Awaiting R2 and crypto permits interleaving. Compare the current durable
     // state when committing, rather than assuming the original row is current.
     // Terminal statuses absorb older snapshots within this dispatch; report
@@ -354,13 +379,15 @@ export class DemoControl extends DurableObject {
     // the previous verified partial report for diagnostics.
     this.sql.exec(`UPDATE jobs SET status = ?, report_sha256 = COALESCE(?, report_sha256),
       accepted_report_key = COALESCE(?, accepted_report_key), accepted_revision = MAX(accepted_revision, ?),
+      worker_timing = COALESCE(?, worker_timing), status_published_at_ms = ?, status_committed_at_ms = ?,
       password_artifacts = ?, error_code = ? WHERE id = ? AND dispatch_id = ?
       AND status NOT IN ('done', 'failed', 'password_required')
       AND (accepted_revision <= ? OR ? = 1)`,
       timedOut ? 'dispatch_uncertain' : status.status, status.report_sha256, status.report_key, revision,
+      timing ? JSON.stringify(timing) : null, terminal ? object.uploaded.getTime() : null, terminal ? Date.now() : null,
       JSON.stringify(status.password_required_artifacts), code, row.id, row.dispatch_id, revision,
       status.status === 'failed' && !status.report_key ? 1 : 0);
-    if (['done', 'password_required', 'failed'].includes(status.status)) await this.env.RESULTS.delete(`controls/${row.id}/${row.dispatch_id}.json`);
+    if (terminal) await this.env.RESULTS.delete(`controls/${row.id}/${row.dispatch_id}.json`);
     return this.job(row.id);
   }
   summary(row, id = row.id) {
@@ -373,7 +400,7 @@ export class DemoControl extends DurableObject {
       ...this.passwordSummary(row, id),
       password_required_artifacts: JSON.parse(row.password_artifacts),
       report_available: !!row.report_sha256, dispatch_uncertain: row.status === 'dispatch_uncertain',
-      retention_expires_at: new Date(row.expires_at).toISOString()};
+      retention_expires_at: new Date(row.expires_at).toISOString(), timing: jobTiming(row)};
   }
   async fetch(request) {
     let input;
@@ -386,6 +413,8 @@ export class DemoControl extends DurableObject {
         const row = this.job(input.id);
         if (!row || row.expires_at <= Date.now()) return error('job_retention_expired', 410);
         if (row.status !== 'uploading') return error('upload_state_conflict', 409);
+        // The DO receives this acknowledgement only after the checksummed R2 write succeeds.
+        this.sql.exec('UPDATE jobs SET upload_completed_at_ms = ? WHERE id = ?', Date.now(), row.id);
         const next = await this.dispatch(row);
         return json({job_id: row.id, file_id: row.id, sha256: row.sha256,
           status: this.summary(next).status, created_at: new Date(row.created_at).toISOString(),
@@ -408,7 +437,12 @@ export class DemoControl extends DurableObject {
         const report = JSON.parse(new TextDecoder().decode(body));
         if (report.job_id !== row.id || report.report_schema_version !== 'mswr-report-v3'
           || report.analysis_attempt_id !== row.attempt_id) return error('report_identity_invalid', 502);
-        const latest = this.summary(row);
+        const {timing, ...latest} = this.summary(row);
+        // Pages uses this same-row snapshot for password targets, counts and live state.
+        report.control_status = latest;
+        // The previous dispatch's partial report can remain readable during resume.
+        report.timing = row.accepted_report_key.startsWith(`reports/${row.id}/${row.attempt_id}/${row.dispatch_id}/`)
+          ? timing : undefined;
         report.job_status = latest.status;
         if (row.status !== 'done') report.report_complete = false;
         report.control_error_code = latest.error_message;

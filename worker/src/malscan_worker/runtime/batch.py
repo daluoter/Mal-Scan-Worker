@@ -77,6 +77,8 @@ class RootBatchRunner:
         sequential_stages: list[Any] | None = None,
         checkpoint_secret: bytes | None = None,
         on_report: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        on_stage_start: Callable[[], None] | None = None,
+        on_final_report_start: Callable[[], None] | None = None,
     ):
         if isinstance(max_depth, bool) or not isinstance(max_depth, int) or max_depth < 0:
             raise ValueError("Max depth must be non-negative")
@@ -93,6 +95,8 @@ class RootBatchRunner:
             raise ValueError("Checkpoint authentication requires at least 256 bits")
         self.checkpoint_secret = checkpoint_secret
         self.on_report = on_report
+        self.on_stage_start = on_stage_start
+        self.on_final_report_start = on_final_report_start
         self.checkpoint_path = self.state_dir / "checkpoint.json"
         self.checkpoint_key = checkpoint_key or (
             f"checkpoints/{manifest.root_job_id}/{manifest.attempt_id}.json"
@@ -427,6 +431,7 @@ class RootBatchRunner:
                 ctx,
                 initial_results=initial,
                 on_checkpoint=checkpoint,
+                on_stage_start=self.on_stage_start,
                 parallel_stages=self.parallel_stages,
                 format_stage=self.format_stage,
                 sequential_stages=self.sequential_stages,
@@ -723,6 +728,8 @@ class RootBatchRunner:
             await self._load(resume)
             while (artifact_id := self.dispatcher.next_artifact()) is not None:
                 await self._analyze(self.artifacts[artifact_id])
+            if self.on_final_report_start:
+                self.on_final_report_start()
             report = await self._publish_report()
             await self._save()
             return report

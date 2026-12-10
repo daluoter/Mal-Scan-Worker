@@ -123,6 +123,71 @@ async def test_cloud_controls_are_consumed_and_reports_are_immutable(tmp_path, m
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("save_fails", [False, True])
+async def test_signed_dispatch_timing_tracks_first_stage_and_confirmed_final_write(
+    tmp_path, monkeypatch, save_fails
+):
+    config, _manifest, _control, key, source, result = setup_control(tmp_path)
+    wall_ms = 1_800_000_000_000
+    started_ms = wall_ms
+    monkeypatch.setattr(time, "time_ns", lambda: wall_ms * 1_000_000)
+    put_json = result.put_json
+
+    async def put_and_advance_clock(object_key, document):
+        nonlocal wall_ms
+        if object_key.endswith(f"/{config.dispatch_id}/2.json"):
+            wall_ms += 30
+            if save_fails:
+                raise OSError("Simulated final write failure")
+        return await put_json(object_key, document)
+
+    monkeypatch.setattr(result, "put_json", put_and_advance_clock)
+
+    class Runner:
+        def __init__(self, *, on_stage_start, on_final_report_start, on_report, **_):
+            self.stage_start = on_stage_start
+            self.report_start = on_final_report_start
+            self.publish = on_report
+
+        async def run(self, *, resume):
+            nonlocal wall_ms
+            initial = open_envelope(result.documents[config.status_key], key)
+            assert initial["timing"] == {"schema_version": 1, "worker_entered_at_ms": started_ms}
+            wall_ms += 10
+            self.stage_start()
+            wall_ms += 10
+            self.stage_start()
+            await self.publish({"report_revision": 1, "artifacts": []})
+            partial = open_envelope(result.documents[config.status_key], key)
+            assert partial["timing"] == {
+                **initial["timing"],
+                "first_stage_started_at_ms": started_ms + 10,
+            }
+            self.report_start()
+            return {"report_revision": 2, "artifacts": []}
+
+    execution = execute_cloud(
+        config, source_store=source, result_store=result, key=key, runner_type=Runner
+    )
+    if save_fails:
+        with pytest.raises(OSError):
+            await execution
+    else:
+        await execution
+    status = open_envelope(result.documents[config.status_key], key)
+    assert status["status"] == ("failed" if save_fails else "done")
+    expected = {
+        "schema_version": 1,
+        "worker_entered_at_ms": started_ms,
+        "first_stage_started_at_ms": started_ms + 10,
+        "final_report_started_at_ms": started_ms + 20,
+    }
+    if not save_fails:
+        expected["final_report_saved_at_ms"] = started_ms + 50
+    assert status["timing"] == expected
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "field,value",
     [

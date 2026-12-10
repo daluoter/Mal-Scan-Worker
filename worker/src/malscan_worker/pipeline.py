@@ -795,6 +795,7 @@ async def execute_analysis_stages(
     initial_results: list[StageResult] | None = None,
     on_progress: Callable[[str, int], Awaitable[None]] | None = None,
     on_checkpoint: Callable[[list[StageResult]], Awaitable[None]] | None = None,
+    on_stage_start: Callable[[], None] | None = None,
     parallel_stages: list[_PipelineStage] | None = None,
     format_stage: _PipelineStage | None = None,
     sequential_stages: list[_PipelineStage] | None = None,
@@ -824,7 +825,9 @@ async def execute_analysis_stages(
     if on_progress:
         await on_progress("static_analysis", 0)
     missing = [stage for stage in parallel if stage.name not in restored]
-    executed = await asyncio.gather(*[_run_stage(stage, ctx) for stage in missing])
+    executed = await asyncio.gather(
+        *(_run_stage(stage, ctx, on_start=on_stage_start) for stage in missing)
+    )
     by_name = {result.stage_name: result for result in executed}
     for stage in parallel:
         results.append(restored.get(stage.name) or by_name[stage.name])
@@ -838,7 +841,7 @@ async def execute_analysis_stages(
         result = restored.get(stage.name)
         if result is None:
             try:
-                result = await _run_stage(stage, ctx)
+                result = await _run_stage(stage, ctx, on_start=on_stage_start)
             except (ArchivePasswordRequiredError, ArchiveWrongPasswordError) as exc:
                 document_password = isinstance(
                     exc, (DocumentPasswordRequiredError, DocumentWrongPasswordError)
@@ -896,8 +899,12 @@ async def execute_analysis_stages(
     return results
 
 
-async def _run_stage(stage: _PipelineStage, ctx: StageContext) -> StageResult:
+async def _run_stage(
+    stage: _PipelineStage, ctx: StageContext, *, on_start: Callable[[], None] | None = None
+) -> StageResult:
     """Run a single stage with error handling and timeout."""
+    if on_start:
+        on_start()
     stage_name = stage.name
     job_id = ctx.job_id
 

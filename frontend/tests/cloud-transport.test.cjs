@@ -97,6 +97,113 @@ test('lost upload responses retain the existing capability and expose only its p
     assert.equal(calls, 2)
 })
 
+test('root JSON after refresh keeps the raw upload round trip and the matching report timing', async (t) => {
+    const saved = storage()
+    let now = 100
+    const timing = { schema_version: 1, dispatch_sequence: 1, upload_completed_at_ms: 1500 }
+    t.mock.method(performance, 'now', () => now)
+    t.mock.method(global, 'fetch', async (url) => {
+        if (url.endsWith('/upload-tickets')) {
+            now += 500
+            return json({ job_id: ROOT, token: TICKET, capability_token: CAP, max_bytes: 1, expires_at: Date.now() + 300_000 }, 201)
+        }
+        if (url.endsWith('/files')) {
+            now += 125
+            return json({ job_id: ROOT, status: 'queued' }, 201)
+        }
+        if (url.includes('/reports/')) return json(report({ timing }))
+        return json(status({ timing }))
+    })
+    await new CloudTransport(BASE, saved).upload(new File(['x'], 'x.txt'))
+    const client = new CloudTransport(BASE, saved)
+    const downloaded = JSON.parse(JSON.stringify(await client.getReport(ROOT)))
+    assert.deepEqual(downloaded.client_upload_timing, {
+        request_started_at_ms: Math.round(performance.timeOrigin + 600),
+        response_received_at_ms: Math.round(performance.timeOrigin + 725),
+        round_trip_ms: 125,
+    })
+    assert.deepEqual(downloaded.timing, timing)
+    const child = await client.getReport(CHILD)
+    assert.equal(child.client_upload_timing, undefined)
+    assert.equal(child.timing, undefined)
+    assert.equal((await client.getJobStatus(CHILD)).timing, undefined)
+})
+
+test('older and resumed reports omit unavailable observations even when status has a newer dispatch', async (t) => {
+    const saved = ownedStorage()
+    const client = new CloudTransport(BASE, saved)
+    t.mock.method(global, 'fetch', async (url) => url.includes('/reports/') ? json(report())
+        : json(status({ status: 'queued', timing: { schema_version: 1, dispatch_sequence: 2 } })))
+    for (const raw of [null, 'broken', '{"request_started_at_ms":3,"response_received_at_ms":1,"round_trip_ms":-2}']) {
+        if (raw) saved.setItem(`malscan:cloud:${BASE}:${ROOT}:upload-timing`, raw)
+        const snapshot = JSON.parse(JSON.stringify(await client.getReport(ROOT)))
+        assert.equal('client_upload_timing' in snapshot, false)
+        assert.equal('timing' in snapshot, false)
+    }
+})
+
+test('a completed report uses its own control snapshot for the root and child downloads', async (t) => {
+    const client = new CloudTransport(BASE, ownedStorage())
+    const timing = { schema_version: 1, dispatch_sequence: 2, status_committed_at_ms: 3000 }
+    const counts = { [OTHER]: { attempts_used: 1, attempts_remaining: 2, limit: 3 } }
+    const completed = status({ status: 'done', password_required_artifacts: [], password_attempts_by_artifact: counts,
+        total_password_submissions: 1, error_message: null })
+    t.mock.method(global, 'fetch', async (url) => {
+        assert.equal(url, `${BASE}/api/v1/reports/${ROOT}`)
+        return json(report({ timing, control_status: completed, job_status: 'done', report_complete: true }))
+    })
+    const download = await client.getReport(ROOT)
+    assert.equal(download.job_status, 'done')
+    assert.equal(download.report_complete, true)
+    assert.deepEqual(download.timing, timing)
+    assert.equal(download.execution_active, false)
+    assert.deepEqual(download.password_required_artifacts, [])
+    assert.deepEqual(download.password_attempts_by_artifact, counts)
+    assert.equal(download.total_password_submissions, 1)
+    assert.equal('control_status' in download, false)
+    const child = await client.getReport(OTHER)
+    assert.equal(child.job_status, 'done')
+    assert.equal(child.report_complete, true)
+    assert.deepEqual(child.password_attempts_by_artifact, counts)
+    assert.equal(child.timing, undefined)
+})
+
+test('status polling uses the newer report snapshot when a password wait ends between reads', async (t) => {
+    const client = new CloudTransport(BASE, ownedStorage())
+    const timing = { schema_version: 1, dispatch_sequence: 2, status_committed_at_ms: 4000 }
+    const completed = status({ status: 'done', password_required_artifacts: [], error_message: null,
+        password_attempts: 2, password_attempts_remaining: 1, progress: { current_stage: 'done', percent: 100 } })
+    const calls = []
+    t.mock.method(global, 'fetch', async (url) => {
+        calls.push(url)
+        if (url.includes('/jobs/')) return json(status({ error_message: 'wrong_password' }))
+        return json(report({ timing, job_status: 'done', report_complete: true, control_status: completed }))
+    })
+    const observed = await client.getJobStatus(ROOT)
+    assert.deepEqual(calls, [`${BASE}/api/v1/jobs/${ROOT}`, `${BASE}/api/v1/reports/${ROOT}`])
+    assert.equal(observed.status, 'done')
+    assert.equal(observed.progress.percent, 100)
+    assert.deepEqual(observed.timing, timing)
+    assert.equal(observed.password_attempts, 2)
+    assert.deepEqual(observed.password_required_artifacts, [])
+    assert.equal(observed.error_message, null)
+    assert.equal(observed.password_target, undefined)
+})
+
+test('an optional timing write failure preserves a successful upload receipt', async (t) => {
+    const saved = storage()
+    const originalSet = saved.setItem
+    saved.setItem = (key, value) => {
+        if (key.endsWith(':upload-timing')) throw new Error('storage full')
+        originalSet(key, value)
+    }
+    t.mock.method(global, 'fetch', async (url) => url.endsWith('/upload-tickets')
+        ? json({ job_id: ROOT, token: TICKET, capability_token: CAP, max_bytes: 1, expires_at: Date.now() + 300_000 }, 201)
+        : json({ job_id: ROOT, status: 'queued' }, 201))
+    assert.equal((await new CloudTransport(BASE, saved).upload(new File(['x'], 'x.txt'))).job_id, ROOT)
+    assert.equal(saved.values.size, 1)
+})
+
 test('blocked browser storage and oversized files are rejected before taking an upload ticket', async (t) => {
     let calls = 0
     t.mock.method(global, 'fetch', async () => { calls++; throw new Error('unexpected request') })

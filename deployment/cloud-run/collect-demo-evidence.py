@@ -222,6 +222,29 @@ def quantity(value: Any, kind: str) -> Decimal | None:
         return None
 
 
+def condition_time(
+    transitions: list[dict[str, Any]],
+    name: str,
+    created: dt.datetime | None,
+    completed: dt.datetime | None,
+) -> dt.datetime | None:
+    matches = [item for item in transitions if item.get("type") == name]
+    if len(matches) != 1 or matches[0].get("status") != "True":
+        return None
+    time = parse_time(matches[0].get("lastTransitionTime"))
+    if (
+        time
+        and (created is None or created <= time)
+        and (completed is None or time <= completed)
+    ):
+        return time
+    return None
+
+
+def elapsed_seconds(start: dt.datetime | None, end: dt.datetime | None) -> float | None:
+    return (end - start).total_seconds() if start and end and end >= start else None
+
+
 def summarize_executions(data: Any, limit: int) -> dict[str, Any]:
     executions = []
     cpu_seconds = Decimal(0)
@@ -232,9 +255,10 @@ def summarize_executions(data: Any, limit: int) -> dict[str, Any]:
         start = parse_time(status.get("startTime"))
         end = parse_time(status.get("completionTime"))
         created = parse_time(item.get("metadata", {}).get("creationTimestamp"))
-        duration = (
-            (end - start).total_seconds() if start and end and end >= start else None
-        )
+        duration = elapsed_seconds(start, end)
+        transitions = conditions(status.get("conditions"))
+        resources = condition_time(transitions, "ResourcesAvailable", created, end)
+        started = condition_time(transitions, "Started", created, end)
         task_containers = containers(
             spec.get("template", {}).get("spec", {}).get("containers")
         )
@@ -243,17 +267,19 @@ def summarize_executions(data: Any, limit: int) -> dict[str, Any]:
             "created_at": stamp(created) if created else None,
             "start_time": stamp(start) if start else None,
             "completion_time": stamp(end) if end else None,
-            "elapsed_start_to_completion_seconds": duration,
-            "elapsed_created_to_completion_seconds": (
-                (end - created).total_seconds()
-                if end and created and end >= created
-                else None
+            "resources_available_at": stamp(resources) if resources else None,
+            "platform_started_at": stamp(started) if started else None,
+            "elapsed_created_to_started_seconds": elapsed_seconds(created, started),
+            "elapsed_resources_available_to_started_seconds": elapsed_seconds(
+                resources, started
             ),
+            "elapsed_start_to_completion_seconds": duration,
+            "elapsed_created_to_completion_seconds": elapsed_seconds(created, end),
             "task_count": spec.get("taskCount"),
             "succeeded_count": status.get("succeededCount", 0),
             "failed_count": status.get("failedCount", 0),
             "cancelled_count": status.get("cancelledCount", 0),
-            "conditions": conditions(status.get("conditions")),
+            "conditions": transitions,
             "containers": task_containers,
         }
         # Only an execution's own resource snapshot is suitable here. Do not
@@ -330,6 +356,7 @@ def summarize_job_logs(
             "successful_entrypoint_log_count": 0,
             "execution_names": set(),
             "dispatch_ids": set(),
+            "dispatch_executions": set(),
             "batch_analysis_statuses": set(),
             "timestamps": [],
             "records_without_execution_name": 0,
@@ -362,11 +389,14 @@ def summarize_job_logs(
         ):
             target["execution_names"].add(name)
         else:
+            name = None
             target["records_without_execution_name"] += 1
         dispatch_id = payload.get("dispatch_id")
         try:
             if validate_job_ids([dispatch_id]):
                 target["dispatch_ids"].add(dispatch_id)
+                if name is not None:
+                    target["dispatch_executions"].add((dispatch_id, name))
         except ValueError:
             pass
         batch = payload.get("batch_analysis", {})
@@ -381,6 +411,10 @@ def summarize_job_logs(
         times = sorted(item.pop("timestamps"))
         for key in ("execution_names", "dispatch_ids", "batch_analysis_statuses"):
             item[key] = sorted(item[key])
+        item["dispatch_executions"] = [
+            {"dispatch_id": dispatch_id, "execution_name": name}
+            for dispatch_id, name in sorted(item["dispatch_executions"])
+        ]
         item["observed_unique_execution_count"] = len(item["execution_names"])
         item["first_success_log_at"] = stamp(times[0]) if times else None
         item["last_success_log_at"] = stamp(times[-1]) if times else None

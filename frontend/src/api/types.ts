@@ -33,6 +33,24 @@ export interface JobStatus {
     password_required_artifacts?: string[]
     dispatch_uncertain?: boolean
     retention_expires_at?: string
+    timing?: {
+        schema_version: 1
+        dispatch_id: string | null
+        dispatch_sequence: number
+        upload_started_at_ms: number | null
+        upload_completed_at_ms: number | null
+        dispatch_requested_at_ms: number | null
+        dispatch_accepted_at_ms: number | null
+        status_published_at_ms: number | null
+        status_committed_at_ms: number | null
+        worker: {
+            schema_version: 1
+            worker_entered_at_ms?: number
+            first_stage_started_at_ms?: number
+            final_report_started_at_ms?: number
+            final_report_saved_at_ms?: number
+        } | null
+    }
 }
 
 export interface FileMetadata {
@@ -388,6 +406,12 @@ export interface ExplainabilityBlock {
 export interface Report {
     job_id: string
     parent_job_id?: string | null
+    timing?: JobStatus['timing']
+    client_upload_timing?: {
+        request_started_at_ms: number
+        response_received_at_ms: number
+        round_trip_ms: number
+    }
     file: FileMetadata
     verdict: string
     score: number

@@ -288,6 +288,17 @@ async def execute_cloud(
     runner_type: Any = RootBatchRunner,
 ) -> dict[str, Any]:
     """Run with injectable real-store boundaries for integration verification."""
+    # These process-local observations belong only to this signed dispatch.
+    # In particular, restoring a checkpoint cannot backdate its first stage.
+    timing = {"schema_version": 1, "worker_entered_at_ms": time.time_ns() // 1_000_000}
+
+    def observe_stage_start() -> None:
+        if "first_stage_started_at_ms" not in timing:
+            timing["first_stage_started_at_ms"] = time.time_ns() // 1_000_000
+
+    def observe_final_report_start() -> None:
+        timing["final_report_started_at_ms"] = time.time_ns() // 1_000_000
+
     if get_settings().sandbox_enabled:
         raise ValueError("Cloud demo supports static analysis only")
     key = key if key is not None else _hmac_key(config.hmac_secret_file)
@@ -348,6 +359,7 @@ async def execute_cloud(
             "report_sha256": latest_report_sha256,
             "password_required_artifacts": latest_waiting,
             "error_code": error_code,
+            "timing": timing,
         }
         await result_store.put_json(config.status_key, seal(document, key))
 
@@ -362,6 +374,8 @@ async def execute_cloud(
             f"reports/{config.root_job_id}/{config.attempt_id}/{config.dispatch_id}/{revision}.json"
         )
         await result_store.put_json(report_key, report)
+        if final:
+            timing["final_report_saved_at_ms"] = time.time_ns() // 1_000_000
         waiting = sorted(
             item["artifact_id"]
             for item in report.get("artifacts", [])
@@ -397,6 +411,8 @@ async def execute_cloud(
             checkpoint_key=control["checkpoint_key"],
             checkpoint_secret=key,
             on_report=publish,
+            on_stage_start=observe_stage_start,
+            on_final_report_start=observe_final_report_start,
         )
         report = await runner.run(resume=control["resume"])
         await publish(report, final=True)

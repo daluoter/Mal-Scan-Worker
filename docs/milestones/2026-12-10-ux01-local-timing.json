@@ -1,0 +1,180 @@
+{
+  "checklist_id": "UX-01",
+  "source_base_commit": "5176c0cf4a0f16c18ca9c47574390da9e740f942",
+  "scope": "Local timing-instrumented checkout. Node CloudTransport, workerd/SQLite, Miniflare R2, signed dispatch claim through local stub, fresh host Python execute_cloud and shared batch runner for each sample.",
+  "input_bytes": 13,
+  "limitations": "No deployed Cloud Run or Google platform timestamps. ClamAV CLI unavailable. Both scans reported partial batch and static analysis. The sequence is observation order; cache state is unknown.",
+  "series": [
+    {
+      "observed_date_taipei": "2026-12-08",
+      "samples": [
+        {
+          "ordinal": 1,
+          "job_id": "be6fa4b7-cbd3-4e60-ae74-d4be7861bb6f",
+          "job_status": "done",
+          "report_complete": true,
+          "file": {
+            "sha256": "0ba904eae8773b70c75333db4de2f3ac45a8ad4ddba1b242f0b3cfc199391dd8"
+          },
+          "analysis": {
+            "static": {
+              "status": "partial"
+            }
+          },
+          "batch_analysis": {
+            "status": "partial"
+          },
+          "timing": {
+            "schema_version": 1,
+            "dispatch_id": "a0671392-33e4-4729-961b-48a865ca1f55",
+            "dispatch_sequence": 1,
+            "upload_started_at_ms": 1796742484430,
+            "upload_completed_at_ms": 1796742484455,
+            "dispatch_requested_at_ms": 1796742484470,
+            "dispatch_accepted_at_ms": 1796742484524,
+            "status_published_at_ms": 1796742486398,
+            "status_committed_at_ms": 1796742486587,
+            "worker": {
+              "schema_version": 1,
+              "worker_entered_at_ms": 1796742485599,
+              "first_stage_started_at_ms": 1796742486027,
+              "final_report_started_at_ms": 1796742486316,
+              "final_report_saved_at_ms": 1796742486393
+            }
+          },
+          "client_upload_timing": {
+            "request_started_at_ms": 1796742484427,
+            "response_received_at_ms": 1796742484531,
+            "round_trip_ms": 104
+          }
+        },
+        {
+          "ordinal": 2,
+          "job_id": "a96d53f4-a279-48ea-9c04-61e6f8d452c2",
+          "job_status": "done",
+          "report_complete": true,
+          "file": {
+            "sha256": "0ba904eae8773b70c75333db4de2f3ac45a8ad4ddba1b242f0b3cfc199391dd8"
+          },
+          "analysis": {
+            "static": {
+              "status": "partial"
+            }
+          },
+          "batch_analysis": {
+            "status": "partial"
+          },
+          "timing": {
+            "schema_version": 1,
+            "dispatch_id": "deab993a-a531-4566-b7ce-bc56bbe4c389",
+            "dispatch_sequence": 1,
+            "upload_started_at_ms": 1796742486621,
+            "upload_completed_at_ms": 1796742486626,
+            "dispatch_requested_at_ms": 1796742486633,
+            "dispatch_accepted_at_ms": 1796742486646,
+            "status_published_at_ms": 1796742488130,
+            "status_committed_at_ms": 1796742488311,
+            "worker": {
+              "schema_version": 1,
+              "worker_entered_at_ms": 1796742487450,
+              "first_stage_started_at_ms": 1796742487755,
+              "final_report_started_at_ms": 1796742488075,
+              "final_report_saved_at_ms": 1796742488127
+            }
+          },
+          "client_upload_timing": {
+            "request_started_at_ms": 1796742486619,
+            "response_received_at_ms": 1796742486650,
+            "round_trip_ms": 31
+          }
+        }
+      ]
+    },
+    {
+      "observed_date_taipei": "2026-12-10",
+      "scope": "After the same-snapshot report/status change",
+      "samples": [
+        {
+          "ordinal": 1,
+          "job_id": "9414106f-68fc-417d-80bb-6e9ac1b680ca",
+          "job_status": "done",
+          "report_complete": true,
+          "file": {
+            "sha256": "0ba904eae8773b70c75333db4de2f3ac45a8ad4ddba1b242f0b3cfc199391dd8"
+          },
+          "analysis": {
+            "static": {
+              "status": "partial"
+            }
+          },
+          "batch_analysis": {
+            "status": "partial"
+          },
+          "timing": {
+            "schema_version": 1,
+            "dispatch_id": "882608e1-f852-42e0-bf8f-be2d1964c714",
+            "dispatch_sequence": 1,
+            "upload_started_at_ms": 1796914434015,
+            "upload_completed_at_ms": 1796914434062,
+            "dispatch_requested_at_ms": 1796914434120,
+            "dispatch_accepted_at_ms": 1796914434265,
+            "status_published_at_ms": 1796914439048,
+            "status_committed_at_ms": 1796914439290,
+            "worker": {
+              "schema_version": 1,
+              "worker_entered_at_ms": 1796914436721,
+              "first_stage_started_at_ms": 1796914438377,
+              "final_report_started_at_ms": 1796914438958,
+              "final_report_saved_at_ms": 1796914439042
+            }
+          },
+          "client_upload_timing": {
+            "request_started_at_ms": 1796914434004,
+            "response_received_at_ms": 1796914434316,
+            "round_trip_ms": 311
+          }
+        },
+        {
+          "ordinal": 2,
+          "job_id": "95df91cd-c2ce-4b1c-8e0a-5fca3c3fddae",
+          "job_status": "done",
+          "report_complete": true,
+          "file": {
+            "sha256": "0ba904eae8773b70c75333db4de2f3ac45a8ad4ddba1b242f0b3cfc199391dd8"
+          },
+          "analysis": {
+            "static": {
+              "status": "partial"
+            }
+          },
+          "batch_analysis": {
+            "status": "partial"
+          },
+          "timing": {
+            "schema_version": 1,
+            "dispatch_id": "e50d3eee-4b51-4ec2-9c26-45e436fcfaa2",
+            "dispatch_sequence": 1,
+            "upload_started_at_ms": 1796914439317,
+            "upload_completed_at_ms": 1796914439322,
+            "dispatch_requested_at_ms": 1796914439326,
+            "dispatch_accepted_at_ms": 1796914439337,
+            "status_published_at_ms": 1796914440648,
+            "status_committed_at_ms": 1796914440805,
+            "worker": {
+              "schema_version": 1,
+              "worker_entered_at_ms": 1796914440061,
+              "first_stage_started_at_ms": 1796914440357,
+              "final_report_started_at_ms": 1796914440583,
+              "final_report_saved_at_ms": 1796914440643
+            }
+          },
+          "client_upload_timing": {
+            "request_started_at_ms": 1796914439316,
+            "response_received_at_ms": 1796914439342,
+            "round_trip_ms": 26
+          }
+        }
+      ]
+    }
+  ]
+}
