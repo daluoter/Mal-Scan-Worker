@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "checklist_id": "UX-01",
+  "observed_date_taipei": "2026-12-11",
+  "checklist_status": "completed_for_this_production_pair",
+  "application_commit": "354ae07551ec641fd4f96d95055fd6739cd50bfa",
+  "rollout_and_verifier_commit": "e962d22692b4373a477d69c1fd9077fa99132da4",
+  "evidence_sources": {
+    "operator_screenshots": "Deployment readback and ux01-demo.sh verify output for two production Pages downloads. These supply release, browser, engine, platform and execution evidence.",
+    "private_status_attachment": "Recalculated all nine server intervals, both totals and the inter-dispatch gap from two distinct completed roots using the deployed summarizer. Both expiry timestamps match the corresponding private status.",
+    "full_verifier_run": "Performed by the operator in Cloud Shell. Full root reports, release state and GCP inventory were retained privately by the operator."
+  },
+  "reported_deployment": {
+    "gcp_ready": true,
+    "candidate_build": "build_verified",
+    "scheduler": "ENABLED",
+    "activation_heartbeat_verified": true,
+    "web_verified": true,
+    "worker_tag": "ux01-354ae07",
+    "demo_ready": true
+  },
+  "sampling": {
+    "entrypoint": "Production Pages in headless Chrome",
+    "filename": "ux01-local.txt",
+    "bytes": 13,
+    "sha256": "0ba904eae8773b70c75333db4de2f3ac45a8ad4ddba1b242f0b3cfc199391dd8",
+    "previous_job_execution_at_utc_as_reported": "2026-12-08T03:05:15Z",
+    "first_upload_clicked_at_utc": "2026-12-11T07:16:52.213358+00:00",
+    "browser_first_report_ready_to_next_click_seconds": 4.443,
+    "image_cache_state": "unknown"
+  },
+  "report_and_execution_checks": {
+    "distinct_roots": 2,
+    "distinct_successful_executions_on_verified_image": 2,
+    "both_root_reports_complete": true,
+    "both_static_and_batch_complete": true,
+    "both_clamav_and_yara_ok": true,
+    "clamav_daily_version_as_reported": 28208
+  },
+  "verification_summary": {
+    "ux01_verified": true,
+    "application_commit": "354ae07",
+    "first_observed_done_to_next_server_upload_ms": 6458,
+    "samples": [
+      {
+        "order": 1,
+        "post_upload_to_terminal_status_ms": 165247,
+        "intervals_ms": {
+          "server_upload": 1424,
+          "prepare_dispatch": 1741,
+          "dispatch_request": 1956,
+          "dispatch_accepted_to_worker_entry": 114211,
+          "worker_entry_to_first_stage": 6186,
+          "scan_to_final_report_start": 36292,
+          "final_report_save": 4176,
+          "saved_to_terminal_status_publish": 685,
+          "status_publish_to_control_observation": 3159
+        },
+        "browser_upload_round_trip_ms": 5652,
+        "cloud_created_to_started_s": 108.733894,
+        "cloud_resources_to_started_s": 96.329623
+      },
+      {
+        "order": 2,
+        "post_upload_to_terminal_status_ms": 74447,
+        "intervals_ms": {
+          "server_upload": 802,
+          "prepare_dispatch": 842,
+          "dispatch_request": 606,
+          "dispatch_accepted_to_worker_entry": 33628,
+          "worker_entry_to_first_stage": 5524,
+          "scan_to_final_report_start": 29549,
+          "final_report_save": 3733,
+          "saved_to_terminal_status_publish": 565,
+          "status_publish_to_control_observation": 1905
+        },
+        "browser_upload_round_trip_ms": 2540,
+        "cloud_created_to_started_s": 27.612309,
+        "cloud_resources_to_started_s": 26.566434
+      }
+    ]
+  },
+  "retention_followup": {
+    "checklist_id": "P0-18",
+    "root_mapping": "Each order maps to the root job_id in the operator-held run metadata.",
+    "samples": [
+      {
+        "order": 1,
+        "retention_expires_at": "2026-12-12T07:16:53.565Z"
+      },
+      {
+        "order": 2,
+        "retention_expires_at": "2026-12-12T07:19:49.892Z"
+      }
+    ],
+    "expiry_cleanup_and_access_revocation": "pending readback after expiry"
+  }
+}

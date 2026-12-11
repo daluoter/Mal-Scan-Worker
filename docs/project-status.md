@@ -17,7 +17,7 @@
 | 密碼與文件 | PDF／支援的 Office 解鎖、逐檔三次、錯誤提示及 F-11 附件三案完成限定驗收 |
 | 自動維護 | 排程、告警、一次更新、同候選復原與一次舊映像清理已取得證據；P0-12 整項仍進行中 |
 | 資料與成本 | GCS 11/20 驗收 3 個保存物件到期後皆缺席；11 月 SKU 已確認主要淨費用是映像儲存；11/16 同倉庫回報容量下降已有比較證據，持續容量／費用趨勢、DO／新 root 清理及真實回退仍待驗證 |
-| 後續功能 | Q-06 Office XML 弱 XOR 修正已通過限定雲端驗收。Q-05 已完成預設 YARA 規則包的正式 Demo 驗收。F-04 的損壞 ZIP 已通過正式 Demo 驗收。F-05 已通過正式 Demo 的四個格式案例。UX-01 的分段量測與兩輪同輸入本機讀回已完成，待正式 Demo 取得同版完整掃描的比較 |
+| 後續功能 | Q-06 Office XML 弱 XOR 修正已通過限定雲端驗收。Q-05 已完成預設 YARA 規則包的正式 Demo 驗收。F-04 的損壞 ZIP 已通過正式 Demo 驗收。F-05 已通過正式 Demo 的四個格式案例。UX-01 已完成兩次同輸入的正式 Demo 驗收。兩次最長的區段皆是派送接受至掃描程序入口。下一項為 UX-02 排隊狀態細分 |
 
 11/23 已核對固定 DOCX 的完成報告。三個 XML 子檔各由 4 分降至 0 分，原始網址及位置保留，內嵌 PDF 成功提取並完成適用掃描。使用者從私人取證檔比對出 1 筆對應 execution，完整映像參照與 Q-06 候選吻合。本子項完成限定雲端驗收，新來源啟用後心跳仍按 P0-12 核對。 [驗收摘要](milestones/2026-11-23-office-xor-cloud-acceptance.json) · [部署手冊](deploy-q06-office-xor.md)
 
@@ -201,7 +201,7 @@ Durable Object（DO）像工作登記簿，另存工作、票證與派送狀態�
 | P0-15 | 待辦 | Cloudflare 實際用量與費用仍待獨立核對 | 核對 Workers／DO／R2／Pages 用量及可用額度，連同 GCP 判斷成本 |
 | P0-16 | 完成 | 共用核心、前端、控制層與 dispatcher 的持續整合已建立並執行 | 新改動持續通過相關 CI；不等於正式 provider 驗收 |
 | P0-17 | 待辦 | 仍有 advisory 的開發／部署相依工具需持續審查 | 依影響做相容升級，保存 audit 差異與回歸結果，不直接強制升級所有套件 |
-| P0-18 | 待辦 | 第二批三筆正式 demo 工作、前後兩批 PDF 密碼工作與前次兩個 PDF root 與本次三個 Base64 smoke root 及本輪 Office smoke 工作的到期清理尚未核對 | 每批／每個 root 到期後分別檢查指定 R2 前綴與存取撤回；Office root 的 status／retention_expires_at 尚未提供，包含本輪新增 ZIP root `94d643f0-0f74-45a6-9d3c-2f8dc16d8653`，不從完成報告推算；F-11 的文字附件 root `57dd5d67-9941-49d4-9692-7586e9ab3c39`、拒絕 root `0f2e9ed9-9504-4628-af8d-deb91e8cdc3c`，及 11 月新 root `d7979017-8a36-4668-9418-e910e697daa3`／`15bdb16d-a8a6-422d-bdc2-a05d597841c1`，以及 11/4 新驗收 root `04f8568f-a775-453b-b205-b055e78a8f4a`／`6434b517-4659-459e-b2cd-aa8b369cb174` 也未提供私有 status／retention_expires_at；不從報告時間推算，完成、失敗或 partial 都不等於物件已刪除。不能沿用四筆早期驗收的結果，DO 清理仍另列 P0-06 |
+| P0-18 | 待辦 | 第二批三筆正式 demo 工作、前後兩批 PDF 密碼工作與前次兩個 PDF root 與本次三個 Base64 smoke root 及本輪 Office smoke 工作的到期清理尚未核對 | 每批／每個 root 到期後分別檢查指定 R2 前綴與存取撤回；Office root 的 status／retention_expires_at 尚未提供，包含本輪新增 ZIP root `94d643f0-0f74-45a6-9d3c-2f8dc16d8653`，不從完成報告推算；F-11 的文字附件 root `57dd5d67-9941-49d4-9692-7586e9ab3c39`、拒絕 root `0f2e9ed9-9504-4628-af8d-deb91e8cdc3c`，及 11 月新 root `d7979017-8a36-4668-9418-e910e697daa3`／`15bdb16d-a8a6-422d-bdc2-a05d597841c1`，以及 11/4 新驗收 root `04f8568f-a775-453b-b205-b055e78a8f4a`／`6434b517-4659-459e-b2cd-aa8b369cb174` 也未提供私有 status／retention_expires_at；不從報告時間推算，完成、失敗或 partial 都不等於物件已刪除。不能沿用四筆早期驗收的結果，DO 清理仍另列 P0-06。12/11 新增 UX-01 兩筆 root 的私有狀態，`ux01-run-meta.json` 的 `first`／`next` 分別於台北 12/12 15:16:53.565／15:19:49.892 到期，屆時逐筆核對 R2 前綴與存取撤回。[兩筆到期時間](milestones/2026-12-11-ux01-cloud-acceptance.json) |
 | P0-19 | 進行中 | **GitGuardian 通知核對**：已將 `95396c1`／PDF acceptance 第 172 行精確定位為合成 fixture profile，屬非憑證資料誤報，見[核對紀錄](security-notes.md) | 程式碼分類完成；GitGuardian 平台單筆 False positive 標記尚未操作。其他通知仍逐筆審查；真實憑證另須撤銷／輪替，不能以 Gitleaks 零發現取代核對 |
 | P0-20 | 進行中 | **公開與提交防護**：私人產物忽略規則、Git index 檔名／模式守門、本機 staged Gitleaks，以及文件也涵蓋的 push／PR 安全 CI；18 項守門測試、本工作區 hook 與新增 GitHub 安全 CI 均已通過，見[本批紀錄](milestones/2026-11-12-publication-protection.json) | GitHub 內建 Push Protection 的有效狀態與 main 強制審查／檢查需 owner 確認，API 整合無權設定；其他開發 checkout 需安裝 hook。CI 是推送後偵測，不能代替發布前防護；持續審查真實差異與掃描結果 |
 
@@ -238,7 +238,7 @@ Durable Object（DO）像工作登記簿，另存工作、票證與派送狀態�
 
 | ID | 狀態 | 項目與已取得證據 | 完成條件／仍需補齊 |
 | --- | --- | --- | --- |
-| UX-01 | 進行中 | **分段耗時量測**。控制 Worker、掃描程序及 Pages 已接上時間點，離線工具可核對派送與 Cloud Run execution。12/8 與 12/10 各完成兩次同輸入本機讀回。最新一輪從上傳保存至終態發布為 4,986／1,326 ms；ClamAV 缺席，四份分析皆為 partial。12/11 已離線驗證部署指令的斷線接續與雙報告驗收工具。[本機紀錄](milestones/2026-12-10-ux01-local-timing.json) · [量測定義](ux-01-timing.md) · [12/11 正式部署與人工驗證手冊](deploy-ux01-timing.md) | 尚待新版本以相同輸入核對上傳、派送、啟動、掃描及報告保存，記錄首筆與後續執行條件。 |
+| UX-01 | 完成（正式 Demo 雙次上傳） | **分段耗時量測**。12/11 在 `354ae07` 連續上傳同一個 13-byte 文字檔。兩次完整掃描均匹配正式映像，操作者取得 `ux01_verified: true`。從上傳保存至終態發布為 165.247／74.447 秒，其中派送接受至 Python 入口為 114.211／33.628 秒。[正式驗收](milestones/2026-12-11-ux01-cloud-acceptance.json) · [量測定義](ux-01-timing.md) · [先前本機驗證](milestones/2026-12-10-ux01-local-timing.json) | 已核對這兩筆同版本的首筆與後續執行。UX-02 接續處理排隊狀態，兩筆工作的清理另列 P0-18。 |
 | UX-02 | 待辦 | **排隊狀態細分** | 依可取得證據區分準備／分析／保存，刷新與不確定結果保留實意，不顯示虛構百分比 |
 | UX-03 | 待辦 | Python import、AV 載庫、YARA compile、R2 發布與 polling 主要瓶頸 | 同輸入比較時間、記憶體與費用，再選擇優化，持續通過恢復與品質驗收 |
 | UX-04 | 待辦 | 執行資源／常駐引擎等效能方案的成本比較 | 有前後量測與成本依據，不以增加資源直接取代分析 |

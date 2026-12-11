@@ -1,5 +1,23 @@
 # UX-01　從上傳到報告的分段耗時
 
+## 12/11 正式驗收
+
+操作者以 headless Chrome 從正式 Pages 連續上傳同一個 13-byte 的 `ux01-local.txt`。應用程式版本為 `354ae07`，發布及驗收工具為 `e962d22`。兩個根工作各對應一次成功的 Cloud Run execution，映像均與部署讀回相符。ClamAV（daily 28208）與 YARA 皆成功，兩份報告的靜態與批次分析皆為 `complete`。操作者執行 `bash ux01-demo.sh verify` 取得 `ux01_verified: true`。[正式驗收摘要](milestones/2026-12-11-ux01-cloud-acceptance.json)
+
+| 耗時（秒） | 首筆 | 緊接的第二筆 |
+| --- | ---: | ---: |
+| 派送準備及等待接受 | 3.697 | 1.448 |
+| 派送接受至 Python 入口 | 114.211 | 33.628 |
+| Python 入口至首個掃描階段 | 6.186 | 5.524 |
+| 掃描與中間結果寫入 | 36.292 | 29.549 |
+| 最終報告保存 | 4.176 | 3.733 |
+| 保存返回至終態發布 | 0.685 | 0.565 |
+| **上傳保存後至終態發布** | **165.247** | **74.447** |
+
+第二筆少等 90.800 秒，其中 80.583 秒的差距出現在派送接受至 Python 入口。Cloud Run 自己記錄的「execution 建立 → Started」也從 108.734 秒降至 27.612 秒，與上述區間重疊。兩次都執行了掃描。平台快取狀態與各引擎的載入時間仍無獨立觀測。
+
+首筆在新映像部署後執行，操作者回報距前一次 Job 執行約 3 天 4 小時 11 分。首份報告在瀏覽器可讀至第二次點選上傳間隔 4.443 秒，控制層首次接受完成狀態至第二次開始接收檔案則為 6.458 秒。兩筆私有 status 的時間戳可重算各自九個服務端區段與總耗時。瀏覽器 POST 往返、平台時間與映像比對採用操作者的驗收輸出。
+
 ## 正式 Demo 的歷史基準
 
 下表使用兩次已完成的純文字掃描。平台時間來自 Cloud Run execution，分析時間來自各自的報告。兩個案例使用不同輸入與映像，當時都沒有量測派送請求與最終報告保存的起訖。
@@ -33,7 +51,7 @@
 
 ## 相同輸入的兩輪本機驗證
 
-12/8 和 12/10 各依序上傳兩次相同的 13-byte 純文字。每次啟動全新的 Python 程序，每輪內共用本機 workerd 與 SQLite。12/10 使用修正後的 Pages 與控制 Worker，下載報告時可一併取得同一筆控制狀態。執行路徑包含 Pages 的 CloudTransport、模擬 R2、派送 claim、Python 批次掃描及簽署的終態讀回。派送器使用本機替身，檔案物件經 loopback 讀寫。CloudTransport 在 Node 中執行。四份根報告均可下載，因環境缺少 ClamAV CLI，批次與靜態分析均為 `partial`。這批數字可核對時間點與跨服務傳遞；正式容器啟動與完整引擎耗時仍待取樣。[兩輪根報告的量測摘錄](milestones/2026-12-10-ux01-local-timing.json)
+12/8 和 12/10 各依序上傳兩次相同的 13-byte 純文字。每次啟動全新的 Python 程序，每輪內共用本機 workerd 與 SQLite。12/10 使用修正後的 Pages 與控制 Worker，下載報告時可一併取得同一筆控制狀態。執行路徑包含 Pages 的 CloudTransport、模擬 R2、派送 claim、Python 批次掃描及簽署的終態讀回。派送器使用本機替身，檔案物件經 loopback 讀寫。CloudTransport 在 Node 中執行。四份根報告均可下載，因環境缺少 ClamAV CLI，批次與靜態分析均為 `partial`。這批數字核對了時間點與跨服務傳遞。正式環境的完整掃描數據見上方 12/11 驗收。[兩輪根報告的量測摘錄](milestones/2026-12-10-ux01-local-timing.json)
 
 | 本機耗時（毫秒） | 12/8 首次／後續 | 12/10 首次／後續 |
 | --- | ---: | ---: |
@@ -81,4 +99,4 @@ python3 deployment/cloud-run/summarize-demo-timing.py \
   "$private_dir/first.json" "$private_dir/next.json"
 ```
 
-工具先比對 root，再從同一筆結構化成功日誌取得 dispatch 與 execution 的配對，最後依名稱找出該筆 execution。缺乏唯一配對時 `cloud_run` 為 `null`。核對 `cloud_run.elapsed_created_to_started_seconds` 與 `elapsed_resources_available_to_started_seconds`，可分別讀到平台的「建立 → Started」與「資源就緒 → Started」。它們與應用程式的啟動區間重疊。UX-01 的正式驗收還需這兩筆同輸入、同版本、完整掃描的讀回。
+工具先比對 root，再從同一筆結構化成功日誌取得 dispatch 與 execution 的配對，最後依名稱找出該筆 execution。缺乏唯一配對時 `cloud_run` 為 `null`。核對 `cloud_run.elapsed_created_to_started_seconds` 與 `elapsed_resources_available_to_started_seconds`，可分別讀到平台的「建立 → Started」與「資源就緒 → Started」。它們與應用程式的啟動區間重疊。12/11 的兩筆同輸入、同版本完整掃描已完成這項核對。
