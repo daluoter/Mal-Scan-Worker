@@ -59,7 +59,7 @@ python3 deployment/cloud-run/summarize-demo-timing.py \
 
 ## 正式 Demo 的取樣與讀回
 
-正式取樣需要同版的 Cloud Run Job、Cloudflare 控制 Worker 與 Pages。Job 發布時要同步維護排程的來源，控制 Worker 沿用現行 binding 與 intake 設定。部署作法見 [Job、排程與 Pages 手冊](deploy-f05-formats.md) 及[控制 Worker 設定備份與發布手冊](deploy-pdf-feedback.md)。這些手冊內的固定版號各自對應當時的發布。
+首次操作請從[UX-01 部署與人工驗證](deploy-ux01-timing.md)開始。手冊會帶你從 Cloud Shell 部署固定版、從 Pages 下載兩份報告，以及取得正式驗收摘要。以下保留各個量測工具的用法。
 
 1. 以 `printf 'Hello world!\n' > ux01-local.txt` 建立固定文字檔。兩次皆從 Pages 正常上傳，先下載首筆根報告，再送下一筆。保存映像 digest、Worker／Pages 版本、首筆前的閒置時間及兩次上傳間隔。首次與後續是取樣順序，映像快取狀態有獨立證據時才分類。
 2. 在 repo 外保存兩份根報告，例如 `first.json`、`next.json`。若需要核對等待或失敗，可用同一份根工作的授權讀回 `GET /api/v1/jobs/{root_id}`。保留私有 status 與 `retention_expires_at`，供 P0-18 後續核對。
