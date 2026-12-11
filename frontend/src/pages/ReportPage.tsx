@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { apiClient, Report } from '../api/client'
+import { apiClient, JobStatus, Report } from '../api/client'
+import { jobStatusLabel } from '../constants/status'
 import FormatEvidencePanel from '../components/report/FormatEvidencePanel'
 import ArchiveExtractionPanel from '../components/report/ArchiveExtractionPanel'
 import ArtifactTreePanel from '../components/report/ArtifactTreePanel'
@@ -21,7 +22,7 @@ export default function ReportPage() {
     const { jobId } = useParams<{ jobId: string }>()
     const [report, setReport] = useState<Report | null>(null)
     const [error, setError] = useState<string | null>(null)
-    const [isWaitingDescendants, setIsWaitingDescendants] = useState(false)
+    const [waitingStatus, setWaitingStatus] = useState<JobStatus | null>(null)
     const [copiedHash, setCopiedHash] = useState(false)
     const [refreshKey, setRefreshKey] = useState(0)
 
@@ -41,7 +42,7 @@ export default function ReportPage() {
                 if (cancelled) return
                 setReport(data)
                 setError(null)
-                setIsWaitingDescendants(false)
+                setWaitingStatus(null)
                 if (shouldRefreshReport(data)) retryTimer = setTimeout(fetchReport, 3000)
             } catch (err) {
                 if (cancelled) return
@@ -55,27 +56,25 @@ export default function ReportPage() {
                             setError(status.error_message || '工作失敗，尚未建立可閱讀的報告。')
                             return
                         }
+                        setWaitingStatus(status)
+                        setError(null)
+                        retryTimer = setTimeout(fetchReport, 3000)
                     } catch (statusError) {
-                        if (!cancelled) setError(statusError instanceof Error ? statusError.message : '無法取得工作狀態')
+                        if (cancelled) return
+                        setError(statusError instanceof Error ? statusError.message : '無法取得工作狀態')
                         if ((statusError as Error & { status?: number }).status !== 404) retryTimer = setTimeout(fetchReport, 5000)
-                        return
                     }
-                }
-                if (maybeStatus === 409 || maybeStatus === 404) {
-                    setIsWaitingDescendants(true)
-                    setError(null)
-                    retryTimer = setTimeout(fetchReport, 3000)
                     return
                 }
 
-                setIsWaitingDescendants(false)
+                setWaitingStatus(null)
                 setError(err instanceof Error ? err.message : '無法取得報告')
                 retryTimer = setTimeout(fetchReport, 5000)
             }
         }
 
         setError(null)
-        setIsWaitingDescendants(false)
+        setWaitingStatus(null)
         fetchReport()
 
         return () => {
@@ -116,13 +115,18 @@ export default function ReportPage() {
             <div className="container">
                 <div className="glass-card p-8 text-center">
                     <div className="text-4xl mb-4 animate-pulse">📋</div>
-                    <p className="text-xl font-mono text-neon-cyan terminal-cursor">
-                        {isWaitingDescendants ? '等待第一份分析成果' : '載入分析報告中'}
+                    <p role="status" className="text-xl font-mono text-neon-cyan terminal-cursor">
+                        {waitingStatus ? jobStatusLabel(waitingStatus, apiClient.isCloudDemo()) : '載入分析報告中'}
                     </p>
-                    {isWaitingDescendants && (
-                        <p className="mt-3 text-sm text-slate-400 font-mono">
-                            成果建立後即可閱讀，後續子檔與動態結果會自動更新。
-                        </p>
+                    {waitingStatus && (
+                        <div className="mt-3 space-y-2 text-sm">
+                            <p className="text-slate-400">
+                                {waitingStatus.dispatch_uncertain
+                                    ? '系統會繼續查詢這筆工作，請避免重複上傳。'
+                                    : '正在等候可閱讀的報告。'}
+                            </p>
+                            <Link className="text-neon-cyan hover:text-neon-purple" to={`/jobs/${jobId}`}>查看工作狀態</Link>
+                        </div>
                     )}
                 </div>
             </div>

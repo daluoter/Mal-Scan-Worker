@@ -8,7 +8,7 @@ export interface UploadResponse {
 }
 
 export interface JobProgress {
-    current_stage: string
+    current_stage: string | null
     stages_done: number
     stages_total: number
     percent: number
@@ -18,6 +18,8 @@ export interface JobStatus {
     job_id: string
     parent_job_id?: string | null
     status: 'queued' | 'scanning' | 'password_required' | 'done' | 'failed'
+    phase?: 'awaiting_upload' | 'uploading' | 'dispatching' | 'waiting_for_worker'
+        | 'preparing' | 'analyzing' | 'saving_report'
     progress: JobProgress
     updated_at: string
     error_message: string | null

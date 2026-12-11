@@ -77,8 +77,8 @@ class RootBatchRunner:
         sequential_stages: list[Any] | None = None,
         checkpoint_secret: bytes | None = None,
         on_report: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
-        on_stage_start: Callable[[], None] | None = None,
-        on_final_report_start: Callable[[], None] | None = None,
+        on_stage_start: Callable[[], Awaitable[None] | None] | None = None,
+        on_final_report_start: Callable[[], Awaitable[None] | None] | None = None,
     ):
         if isinstance(max_depth, bool) or not isinstance(max_depth, int) or max_depth < 0:
             raise ValueError("Max depth must be non-negative")
@@ -729,7 +729,9 @@ class RootBatchRunner:
             while (artifact_id := self.dispatcher.next_artifact()) is not None:
                 await self._analyze(self.artifacts[artifact_id])
             if self.on_final_report_start:
-                self.on_final_report_start()
+                observation = self.on_final_report_start()
+                if observation is not None:
+                    await observation
             report = await self._publish_report()
             await self._save()
             return report

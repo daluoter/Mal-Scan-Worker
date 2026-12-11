@@ -3,7 +3,8 @@ import { useParams, useNavigate, Link, useLocation } from 'react-router-dom'
 import { apiClient, JobStatus } from '../api/client'
 import PasswordForm from '../components/PasswordForm'
 import { jobNeedsPassword } from '../components/report/reportState'
-import { STATUS_COLORS, STATUS_LABELS } from '../constants/status'
+import { STATUS_COLORS, jobStatusLabel } from '../constants/status'
+import { localizeStage } from '../components/report/reportText'
 
 interface LocationState {
     fileName?: string
@@ -39,7 +40,7 @@ export default function JobStatusPage() {
             if (data.status === 'done') {
                 es?.close()
                 navigate(`/reports/${jobId}`)
-            } else if (data.status === 'failed') {
+            } else if (data.status === 'failed' && !data.dispatch_uncertain) {
                 es?.close()
             }
         }
@@ -92,18 +93,6 @@ export default function JobStatusPage() {
         }
     }, [job])
 
-    const stageLabels: Record<string, string> = {
-        'file-type': '檔案類型偵測',
-        clamav: 'ClamAV 掃描',
-        yara: 'YARA 規則比對',
-        'ioc-extract': 'IOC 擷取',
-        sandbox: '沙箱分析',
-        sandbox_pending: '等待沙箱結果',
-        'format-analysis': '格式分析',
-        'archive-extract': '封存解壓',
-        deobfuscation: '去混淆分析',
-    }
-
     if (error && !job) {
         return (
             <div className="container">
@@ -133,6 +122,7 @@ export default function JobStatusPage() {
         )
     }
 
+    const cloud = apiClient.isCloudDemo()
     const handlePasswordSubmit = async (password: string) => {
         if (!jobId) return
 
@@ -156,7 +146,7 @@ export default function JobStatusPage() {
 
             <div className="glass-card p-6">
                 {error && <p className="mb-4 text-sm text-caution-yellow">狀態更新暫時失敗：{error}。稍後自動重試。</p>}
-                {job.dispatch_uncertain && <p className="mb-4 text-sm text-caution-yellow">雲端執行狀態尚未確認，系統會繼續查詢。請保留此工作頁，避免重新上傳建立重複工作；管理者可能需要核對 Cloud Run 執行紀錄。</p>}
+                {job.dispatch_uncertain && <p className="mb-4 text-sm text-caution-yellow">系統會繼續查詢這筆工作。請保留此頁，避免重複上傳。</p>}
                 {/* Terminal Header */}
                 <div className="flex items-center gap-2 mb-4 pb-4 border-b border-white/10">
                     <div className="w-3 h-3 rounded-full bg-alert-red" />
@@ -193,8 +183,8 @@ export default function JobStatusPage() {
                     <div className="flex items-center gap-2">
                         <span className="text-neon-purple">$</span>
                         <span className="text-slate-400">狀態：</span>
-                        <span className={`font-bold ${STATUS_COLORS[job.status]}`}>
-                            {STATUS_LABELS[job.status] || job.status}
+                        <span role="status" className={`font-bold ${job.dispatch_uncertain ? 'text-caution-yellow' : STATUS_COLORS[job.status]}`}>
+                            {jobStatusLabel(job, cloud)}
                         </span>
                     </div>
                 </div>
@@ -206,7 +196,7 @@ export default function JobStatusPage() {
                             artifactPath={job.password_target?.path}
                             attemptsUsed={job.password_attempts}
                             attemptsRemaining={job.password_attempts_remaining}
-                            attemptsScope={job.password_attempts_scope === 'artifact' || !apiClient.isCloudDemo()
+                            attemptsScope={job.password_attempts_scope === 'artifact' || !cloud
                                 ? '這個檔案最多可提交三次密碼；其他檔案各自計算。成功或錯誤的提交都會計入本檔次數。'
                                 : '目前服務仍使用整個上傳工作共用的密碼次數；更新控制層後才會改成逐檔計算。'}
                             onSubmit={handlePasswordSubmit}
@@ -214,56 +204,36 @@ export default function JobStatusPage() {
                         />
                     </div>
                 )}
-                {apiClient.isCloudDemo() && job.status === 'password_required' && job.password_required_artifacts?.some((id) => id !== job.job_id) && (
+                {cloud && job.status === 'password_required' && job.password_required_artifacts?.some((id) => id !== job.job_id) && (
                     <div className="mt-6 rounded-lg border border-caution-yellow/40 p-4">
                         <p className="mb-3 text-sm text-caution-yellow">子檔需要密碼，請開啟指定檔案提交；次數與剩餘額度以該檔案的密碼表單為準。</p>
                         <div className="flex flex-col gap-2">{job.password_required_artifacts.filter((id) => id !== job.job_id).map((id) => <Link key={id} className="break-all text-sm text-neon-cyan hover:text-neon-purple" to={`/jobs/${id}`}>等待密碼的子檔：{id}</Link>)}</div>
                     </div>
                 )}
 
-                {/* HUD Progress Bar */}
-                <div className="mt-6">
-                    <div className="flex justify-between items-center mb-2">
-                        <span className="text-sm text-slate-400 font-mono">進度</span>
-                        <span className="text-sm font-mono text-neon-cyan">
-                            {job.progress.percent}%
-                        </span>
-                    </div>
-                    <div className="hud-progress">
-                        <div
-                            className="hud-progress-fill"
-                            style={{ width: `${job.progress.percent}%` }}
-                        />
-                        <div className="hud-progress-scan" />
-                    </div>
-                </div>
-
-                {/* Current Stage */}
-                {job.progress.current_stage && (
-                    <div className="mt-6 p-4 bg-deep-space rounded-lg border border-neon-cyan/20">
-                        <div className="flex items-center gap-2 font-mono text-sm">
-                            <span className="text-neon-cyan animate-pulse">▶</span>
-                            <span className="text-matrix-green">執行中：</span>
-                            <span className="text-white">
-                                {stageLabels[job.progress.current_stage] || job.progress.current_stage}
+                {!cloud && job.progress.stages_total > 0 && (
+                    <div className="mt-6">
+                        <div className="flex justify-between items-center mb-2 text-sm font-mono">
+                            <span className="text-slate-400">
+                                已完成 {job.progress.stages_done} / {job.progress.stages_total} 個階段
                             </span>
-                            <span className="text-slate-500 animate-pulse">...</span>
+                            <span className="text-neon-cyan">{job.progress.percent}%</span>
+                        </div>
+                        <div className="hud-progress">
+                            <div className="hud-progress-fill" style={{ width: `${job.progress.percent}%` }} />
+                            <div className="hud-progress-scan" />
                         </div>
                     </div>
                 )}
 
-                {/* Stage Progress */}
-                <div className="mt-4 text-sm text-slate-400 font-mono">
-                    <span className="text-neon-purple">[</span>
-                    <span className="text-matrix-green">{job.progress.stages_done}</span>
-                    <span className="text-slate-500">/</span>
-                    <span className="text-white">{job.progress.stages_total}</span>
-                    <span className="text-neon-purple">]</span>
-                    <span className="ml-2">已完成階段</span>
-                </div>
+                {!cloud && job.status === 'scanning' && job.progress.current_stage && (
+                    <p className="mt-4 text-sm font-mono text-matrix-green">
+                        目前階段：{localizeStage(job.progress.current_stage)}
+                    </p>
+                )}
 
                 {/* Error Display */}
-                {job.status === 'failed' && job.error_message && (
+                {job.status === 'failed' && !job.dispatch_uncertain && job.error_message && (
                     <div className="mt-6 p-4 rounded-lg bg-alert-red/10 border border-alert-red">
                         <div className="font-mono text-sm">
                             <span className="text-alert-red">錯誤：</span>

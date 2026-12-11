@@ -169,7 +169,9 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
       const body = Buffer.alloc(20_000_000, 0x41);
       const ticket = await r.ticket(body, '檔案.bin');
       const ownedStatus = async () => (await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`)).json();
-      const empty = (await ownedStatus()).timing;
+      const pending = await ownedStatus();
+      assert.equal(pending.phase, 'awaiting_upload');
+      const empty = pending.timing;
       assert.equal(empty.dispatch_sequence, 0);
       for (const [field, value] of Object.entries(empty)) {
         if (field !== 'schema_version' && field !== 'dispatch_sequence') assert.equal(value, null, field);
@@ -193,7 +195,9 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
       assert.equal((await r.fetch(`/api/v1/jobs/${ticket.job_id}`)).status, 401);
       assert.equal((await r.owned({...ticket, capability_token: randomBytes(32).toString('hex')}, `/api/v1/jobs/${ticket.job_id}`)).status, 404);
       assert.equal((await r.owned(ticket, `/api/v1/reports/${ticket.job_id}`)).status, 409);
-      const dispatched = (await ownedStatus()).timing;
+      const queued = await ownedStatus();
+      assert.equal(queued.phase, 'waiting_for_worker');
+      const dispatched = queued.timing;
       assert.equal(dispatched.dispatch_id, job.dispatch_id);
       assert.equal(dispatched.dispatch_sequence, 1);
       assert.ok(Number.isSafeInteger(dispatched.upload_started_at_ms));
@@ -218,6 +222,7 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
       assert.equal(received.job_status, 'done'); assert.equal(received.execution_active, false);
       assert.equal(received.control_status.job_id, ticket.job_id);
       assert.equal(received.control_status.status, 'done');
+      assert.ok(!Object.hasOwn(received.control_status, 'phase'));
       assert.equal(received.control_status.total_password_submissions, 0);
       assert.ok(!Object.hasOwn(received.control_status, 'timing'));
       assert.equal((await r.resultStore.get(`controls/${job.id}/${job.dispatch_id}.json`)), null);
@@ -235,6 +240,8 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
         const before = await r.row(ticket.job_id);
         assert.equal(before.dispatch_request_sha256, hash(dispatch.payload));
         assert.equal(before.dispatch_claimed_at, null);
+        const pending = await (await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`)).json();
+        assert.equal(pending.phase, 'dispatching');
         const cases = [
           [{payload: dispatch.payload, hmac_sha256: '0'.repeat(64)}, 401],
           // The dispatch proof and runner status proof cannot authenticate a claim.
@@ -330,6 +337,7 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
       assert.equal(await r.uploadStore.get(`uploads/${ticket.job_id}/source`), null);
       const status = await (await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`)).json();
       assert.equal(status.status, 'failed'); assert.equal(status.error_message, 'upload_ticket_expired');
+      assert.ok(!Object.hasOwn(status, 'phase'));
     });
     await suite.test('signed password-required child resumes same attempt, consumes one dispatch lease', async () => {
       const body = Buffer.from('encrypted archive placeholder'), ticket = await r.ticket(body);
@@ -356,6 +364,7 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
       assert.ok(!Object.hasOwn(oldReport, 'timing'));
       assert.ok(!Object.hasOwn(oldReport.control_status, 'timing'));
       assert.equal(oldReport.control_status.status, 'queued');
+      assert.equal(oldReport.control_status.phase, 'waiting_for_worker');
       assert.equal(oldReport.control_status.password_attempts_by_artifact[child].attempts_used, 1);
       const envelope = await (await r.resultStore.get(`controls/${next.id}/${next.dispatch_id}.json`)).json();
       const control = JSON.parse(envelope.payload);
@@ -409,6 +418,7 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
       await r.sql.exec('UPDATE jobs SET dispatch_deadline_at = 1 WHERE id = ?', ticket.job_id);
       const status = await (await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`)).json();
       assert.equal(status.status, 'failed'); assert.equal(status.dispatch_uncertain, true);
+      assert.ok(!Object.hasOwn(status, 'phase'));
       assert.equal(status.error_message, 'analysis_status_timeout');
       const count = r.calls.length;
       await r.publish(ticket, 'done');
@@ -720,6 +730,47 @@ test('existing durable SQLite jobs and quotas survive the keyless schema migrati
       body: JSON.stringify({bytes: 1, filename: 'x', sha256: hash('x')})});
     assert.equal(response.status, 429);
     assert.equal((await response.json()).error.code, 'daily_demo_limit_reached');
+  } finally {await r.mf.dispose();}
+});
+
+test('active phases follow verified milestones even when reads share a report revision', async () => {
+  const r = await runtime();
+  try {
+    const body = Buffer.from('phase observations'), ticket = await r.ticket(body);
+    await r.upload(ticket, body);
+    const status = async () => (await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`)).json();
+    const partial = await r.publish(ticket, 'scanning');
+    const beforeReport = {...partial.payload, report_key: null, report_sha256: null};
+    const observe = async (payload, timing) => {
+      await r.resultStore.put(partial.job.status_key, JSON.stringify(signed({...payload, timing})));
+      return status();
+    };
+    const entered = {schema_version: 1, worker_entered_at_ms: 100};
+    const firstStage = {...entered, first_stage_started_at_ms: 110};
+    const saving = {...firstStage, final_report_started_at_ms: 200};
+    const legacy = await observe(beforeReport);
+    assert.equal(legacy.status, 'scanning');
+    assert.ok(!Object.hasOwn(legacy, 'phase'));
+    assert.equal((await observe(beforeReport, entered)).phase, 'preparing');
+    assert.equal((await observe(beforeReport, firstStage)).phase, 'analyzing');
+    assert.equal((await observe(beforeReport, entered)).phase, 'analyzing');
+    assert.equal((await observe(partial.payload, firstStage)).phase, 'analyzing');
+    assert.equal((await observe(partial.payload, saving)).phase, 'saving_report');
+    await r.restart();
+    const retained = await observe(partial.payload, firstStage);
+    assert.equal(retained.phase, 'saving_report');
+    assert.deepEqual(retained.timing.worker, saving);
+    const report = await (await r.owned(ticket, `/api/v1/reports/${ticket.job_id}`)).json();
+    assert.equal(report.control_status.phase, 'saving_report');
+    assert.equal(report.report_complete, false);
+    await r.sql.exec('UPDATE jobs SET dispatch_deadline_at = 1 WHERE id = ?', ticket.job_id);
+    const uncertain = await status();
+    assert.equal(uncertain.dispatch_uncertain, true);
+    assert.ok(!Object.hasOwn(uncertain, 'phase'));
+    await r.publish(ticket, 'done', [], 2, {...saving, final_report_saved_at_ms: 210});
+    const done = await status();
+    assert.equal(done.status, 'done');
+    assert.ok(!Object.hasOwn(done, 'phase'));
   } finally {await r.mf.dispose();}
 });
 

@@ -206,8 +206,8 @@ export class CloudTransport {
         const authorized = previous ? { ...previous, job_status: root.status,
             password_required_artifacts: root.status === 'password_required' ? root.password_required_artifacts ?? [] : [] } : undefined
         const target = authorized ? passwordTargets(authorized).find((item) => item.jobId === jobId) : undefined
-        const { timing, ...shared } = root
-        return { ...shared, ...(jobId === ownership.rootId && timing ? { timing } : {}),
+        const { timing, phase, ...shared } = root
+        return { ...shared, ...(jobId === ownership.rootId ? { timing, phase } : {}),
             job_id: jobId, parent_job_id: jobId === ownership.rootId ? null : ownership.rootId, status,
             ...(counts ? { password_attempts: counts.attempts_used, password_attempts_remaining: counts.attempts_remaining } : {}),
             password_target: target ? { filename: target.filename, path: target.path } : undefined,

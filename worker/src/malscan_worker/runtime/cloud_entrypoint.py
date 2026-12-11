@@ -292,13 +292,6 @@ async def execute_cloud(
     # In particular, restoring a checkpoint cannot backdate its first stage.
     timing = {"schema_version": 1, "worker_entered_at_ms": time.time_ns() // 1_000_000}
 
-    def observe_stage_start() -> None:
-        if "first_stage_started_at_ms" not in timing:
-            timing["first_stage_started_at_ms"] = time.time_ns() // 1_000_000
-
-    def observe_final_report_start() -> None:
-        timing["final_report_started_at_ms"] = time.time_ns() // 1_000_000
-
     if get_settings().sandbox_enabled:
         raise ValueError("Cloud demo supports static analysis only")
     key = key if key is not None else _hmac_key(config.hmac_secret_file)
@@ -363,6 +356,24 @@ async def execute_cloud(
         }
         await result_store.put_json(config.status_key, seal(document, key))
 
+    # Parallel stage starts share one publication. Finish the write before a
+    # later snapshot or terminal failure can replace this same status key.
+    phase_lock = asyncio.Lock()
+
+    async def publish_phase_start(timestamp: str) -> None:
+        async with phase_lock:
+            if timestamp in timing:
+                return
+            timing[timestamp] = time.time_ns() // 1_000_000
+            try:
+                await publish_status("scanning")
+            except JobExpiredError:
+                raise
+            except Exception:
+                # A transient progress write can be missed by polling. Carry
+                # its timestamp in the next required snapshot or terminal write.
+                result_store.check()
+
     async def publish(
         report: dict[str, Any], *, final: bool = False, error_code: str | None = None
     ) -> None:
@@ -411,8 +422,8 @@ async def execute_cloud(
             checkpoint_key=control["checkpoint_key"],
             checkpoint_secret=key,
             on_report=publish,
-            on_stage_start=observe_stage_start,
-            on_final_report_start=observe_final_report_start,
+            on_stage_start=lambda: publish_phase_start("first_stage_started_at_ms"),
+            on_final_report_start=lambda: publish_phase_start("final_report_started_at_ms"),
         )
         report = await runner.run(resume=control["resume"])
         await publish(report, final=True)

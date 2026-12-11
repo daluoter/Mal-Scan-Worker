@@ -795,7 +795,7 @@ async def execute_analysis_stages(
     initial_results: list[StageResult] | None = None,
     on_progress: Callable[[str, int], Awaitable[None]] | None = None,
     on_checkpoint: Callable[[list[StageResult]], Awaitable[None]] | None = None,
-    on_stage_start: Callable[[], None] | None = None,
+    on_stage_start: Callable[[], Awaitable[None] | None] | None = None,
     parallel_stages: list[_PipelineStage] | None = None,
     format_stage: _PipelineStage | None = None,
     sequential_stages: list[_PipelineStage] | None = None,
@@ -900,11 +900,16 @@ async def execute_analysis_stages(
 
 
 async def _run_stage(
-    stage: _PipelineStage, ctx: StageContext, *, on_start: Callable[[], None] | None = None
+    stage: _PipelineStage,
+    ctx: StageContext,
+    *,
+    on_start: Callable[[], Awaitable[None] | None] | None = None,
 ) -> StageResult:
     """Run a single stage with error handling and timeout."""
     if on_start:
-        on_start()
+        observation = on_start()
+        if observation is not None:
+            await observation
     stage_name = stage.name
     job_id = ctx.job_id
 

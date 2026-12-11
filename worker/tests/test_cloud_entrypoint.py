@@ -1,5 +1,6 @@
 """Control-plane and shared-runner identities are checked before analysis."""
 
+import asyncio
 import copy
 import hashlib
 import json
@@ -132,9 +133,13 @@ async def test_signed_dispatch_timing_tracks_first_stage_and_confirmed_final_wri
     started_ms = wall_ms
     monkeypatch.setattr(time, "time_ns", lambda: wall_ms * 1_000_000)
     put_json = result.put_json
+    status_writes = []
 
     async def put_and_advance_clock(object_key, document):
         nonlocal wall_ms
+        if object_key == config.status_key:
+            status_writes.append(open_envelope(document, key))
+            await asyncio.sleep(0)
         if object_key.endswith(f"/{config.dispatch_id}/2.json"):
             wall_ms += 30
             if save_fails:
@@ -154,16 +159,27 @@ async def test_signed_dispatch_timing_tracks_first_stage_and_confirmed_final_wri
             initial = open_envelope(result.documents[config.status_key], key)
             assert initial["timing"] == {"schema_version": 1, "worker_entered_at_ms": started_ms}
             wall_ms += 10
-            self.stage_start()
+            await asyncio.gather(self.stage_start(), self.stage_start())
+            analyzing = open_envelope(result.documents[config.status_key], key)
+            assert analyzing["status"] == "scanning"
+            assert analyzing["timing"]["first_stage_started_at_ms"] == started_ms + 10
+            assert analyzing["report_key"] is None
             wall_ms += 10
-            self.stage_start()
+            await self.stage_start()
+            assert len(status_writes) == 2
             await self.publish({"report_revision": 1, "artifacts": []})
             partial = open_envelope(result.documents[config.status_key], key)
             assert partial["timing"] == {
                 **initial["timing"],
                 "first_stage_started_at_ms": started_ms + 10,
             }
-            self.report_start()
+            await self.report_start()
+            saving = open_envelope(result.documents[config.status_key], key)
+            assert saving["status"] == "scanning"
+            assert saving["timing"]["final_report_started_at_ms"] == started_ms + 20
+            assert "final_report_saved_at_ms" not in saving["timing"]
+            assert saving["report_key"] == partial["report_key"]
+            assert saving["report_sha256"] == partial["report_sha256"]
             return {"report_revision": 2, "artifacts": []}
 
     execution = execute_cloud(
@@ -185,6 +201,44 @@ async def test_signed_dispatch_timing_tracks_first_stage_and_confirmed_final_wri
     if not save_fails:
         expected["final_report_saved_at_ms"] = started_ms + 50
     assert status["timing"] == expected
+
+
+@pytest.mark.asyncio
+async def test_restored_dispatch_finishes_when_live_saving_status_write_fails(tmp_path):
+    config, _manifest, control, key, source, result = setup_control(tmp_path)
+    control["resume"] = True
+    result.documents[config.control_key] = seal(control, key)
+    put_json = result.put_json
+    status_writes = []
+
+    async def fail_live_saving(object_key, document):
+        if object_key == config.status_key:
+            status = open_envelope(document, key)
+            status_writes.append(status["status"])
+            assert "first_stage_started_at_ms" not in status["timing"]
+            if status["status"] == "scanning" and "final_report_started_at_ms" in status["timing"]:
+                raise OSError("Transient status write failure")
+        return await put_json(object_key, document)
+
+    result.put_json = fail_live_saving
+
+    class Runner:
+        def __init__(self, *, on_final_report_start, **_):
+            self.report_start = on_final_report_start
+
+        async def run(self, *, resume):
+            assert resume
+            await self.report_start()
+            return {"report_revision": 1, "artifacts": []}
+
+    outcome = await execute_cloud(
+        config, source_store=source, result_store=result, key=key, runner_type=Runner
+    )
+    assert outcome["success"]
+    assert status_writes == ["scanning", "scanning", "done"]
+    terminal = open_envelope(result.documents[config.status_key], key)
+    timing = terminal["timing"]
+    assert timing["final_report_started_at_ms"] <= timing["final_report_saved_at_ms"]
 
 
 @pytest.mark.asyncio

@@ -12,6 +12,7 @@ require.extensions['.ts'] = (module, filename) => {
     module._compile(outputText, filename)
 }
 const { CloudTransport } = require('../src/api/cloudTransport.ts')
+const { jobStatusLabel } = require('../src/constants/status.ts')
 const ROOT = '11111111-1111-4111-8111-111111111111'
 const CHILD = '22222222-2222-5222-8222-222222222222'
 const OTHER = '33333333-3333-5333-8333-333333333333'
@@ -127,6 +128,48 @@ test('root JSON after refresh keeps the raw upload round trip and the matching r
     assert.equal(child.client_upload_timing, undefined)
     assert.equal(child.timing, undefined)
     assert.equal((await client.getJobStatus(CHILD)).timing, undefined)
+})
+
+test('a fresh transport reads the current root phase, and a projected child never inherits it', async (t) => {
+    const saved = ownedStorage()
+    let wire = status({ status: 'scanning', phase: 'saving_report', report_available: true,
+        password_required_artifacts: [] })
+    saved.setItem(`malscan:cloud:${BASE}:${CHILD}`, saved.getItem(`malscan:cloud:${BASE}:${ROOT}`))
+    t.mock.method(global, 'fetch', async (url) => {
+        assert.equal(url, `${BASE}/api/v1/jobs/${ROOT}`)
+        return json(wire)
+    })
+    const client = new CloudTransport(BASE, saved)
+    assert.equal((await client.getJobStatus(ROOT)).phase, 'saving_report')
+    const child = await client.getJobStatus(CHILD)
+    assert.equal(Object.hasOwn(child, 'phase'), false)
+    assert.equal(jobStatusLabel(child, true), '等待子檔狀態更新')
+
+    wire = status({ status: 'queued', phase: 'waiting_for_worker', report_available: true })
+    const refreshed = await new CloudTransport(BASE, saved).getJobStatus(ROOT)
+    assert.equal(jobStatusLabel(refreshed, true), '派送已受理，等待掃描程序回報')
+})
+
+test('only observed active cloud phases replace the job status', () => {
+    for (const [jobStatus, phase, label] of [
+        ['queued', 'awaiting_upload', '等待上傳檔案'],
+        ['queued', 'uploading', '接收檔案中'],
+        ['queued', 'dispatching', '正在派送掃描工作'],
+        ['queued', 'waiting_for_worker', '派送已受理，等待掃描程序回報'],
+        ['scanning', 'preparing', '掃描程序準備中'],
+        ['scanning', 'analyzing', '正在分析檔案'],
+        ['scanning', 'saving_report', '正在保存報告'],
+        ['scanning', undefined, '工作執行中'],
+        ['queued', 'future_phase', '排隊中'],
+        ['failed', 'analyzing', '失敗'],
+        ['done', 'saving_report', '完成'],
+        ['password_required', 'analyzing', '需要檔案密碼'],
+    ]) {
+        assert.equal(jobStatusLabel(status({ status: jobStatus, phase }), true), label)
+    }
+    assert.equal(jobStatusLabel(status({ status: 'failed', phase: 'saving_report',
+        report_available: true, dispatch_uncertain: true }), true), '雲端執行狀態待確認')
+    assert.equal(jobStatusLabel(status({ status: 'scanning', phase: 'saving_report' }), false), '分析中')
 })
 
 test('older and resumed reports omit unavailable observations even when status has a newer dispatch', async (t) => {

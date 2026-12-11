@@ -24,6 +24,16 @@ function jobTiming(row) {
     ...Object.fromEntries(TIMING_COLUMNS.map(field => [field, row[field]])),
     worker: row.worker_timing ? JSON.parse(row.worker_timing) : null};
 }
+function activePhase(state, timing) {
+  if (['awaiting_upload', 'uploading', 'dispatching'].includes(state)) return state;
+  if (state === 'queued' && timing.dispatch_accepted_at_ms != null) return 'waiting_for_worker';
+  if (state === 'scanning') {
+    const worker = timing.worker;
+    if (worker?.final_report_started_at_ms != null) return 'saving_report';
+    if (worker?.first_stage_started_at_ms != null) return 'analyzing';
+    if (worker?.worker_entered_at_ms != null) return 'preparing';
+  }
+}
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status, headers: {'content-type': 'application/json', 'cache-control': 'no-store'},
 });
@@ -283,7 +293,7 @@ export class DemoControl extends DurableObject {
       }
       this.reserve('executions');
       this.sql.exec(`UPDATE jobs SET status = 'dispatching', dispatch_id = ?, dispatch_sequence = ?, dispatch_deadline_at = ?,
-        dispatch_request_sha256 = NULL, dispatch_claimed_at = NULL, dispatch_requested_at_ms = NULL, dispatch_accepted_at_ms = NULL,
+        status_key = NULL, dispatch_request_sha256 = NULL, dispatch_claimed_at = NULL, dispatch_requested_at_ms = NULL, dispatch_accepted_at_ms = NULL,
         status_published_at_ms = NULL, status_committed_at_ms = NULL, worker_timing = NULL,
         accepted_revision = 0, password_attempts = password_attempts + ?, password_attempts_by_artifact = ? WHERE id = ?`,
         dispatch, sequence, Date.now() + 1200000, passwords ? 1 : 0, JSON.stringify(counts), row.id);
@@ -350,9 +360,8 @@ export class DemoControl extends DurableObject {
     if (!object) {
       if (row.dispatch_deadline_at && row.dispatch_deadline_at <= Date.now()) {
         this.sql.exec("UPDATE jobs SET status = 'dispatch_uncertain', error_code = 'analysis_status_timeout' WHERE id = ? AND dispatch_id = ? AND status NOT IN ('done', 'failed', 'password_required')", row.id, row.dispatch_id);
-        return this.job(row.id);
       }
-      return row;
+      return this.job(row.id);
     }
     if (object.size > 131072) throw new Error('invalid_signed_status');
     const status = await verified(this.env, await object.json());
@@ -376,10 +385,12 @@ export class DemoControl extends DurableObject {
     // state when committing, rather than assuming the original row is current.
     // Terminal statuses absorb older snapshots within this dispatch; report
     // revisions cannot move backwards. A failure without a new report retains
-    // the previous verified partial report for diagnostics.
+    // the previous verified partial report for diagnostics. Phase-only updates
+    // share a report revision: keep already observed milestones on a stale read.
     this.sql.exec(`UPDATE jobs SET status = ?, report_sha256 = COALESCE(?, report_sha256),
       accepted_report_key = COALESCE(?, accepted_report_key), accepted_revision = MAX(accepted_revision, ?),
-      worker_timing = COALESCE(?, worker_timing), status_published_at_ms = ?, status_committed_at_ms = ?,
+      worker_timing = COALESCE(json_patch(?, COALESCE(worker_timing, '{}')), worker_timing),
+      status_published_at_ms = ?, status_committed_at_ms = ?,
       password_artifacts = ?, error_code = ? WHERE id = ? AND dispatch_id = ?
       AND status NOT IN ('done', 'failed', 'password_required')
       AND (accepted_revision <= ? OR ? = 1)`,
@@ -394,13 +405,15 @@ export class DemoControl extends DurableObject {
     const ticketExpired = row.status === 'awaiting_upload' && row.ticket_expires <= Date.now();
     const status = ticketExpired ? 'failed' : ['awaiting_upload', 'uploading', 'dispatching'].includes(row.status) ? 'queued'
       : row.status === 'dispatch_uncertain' ? 'failed' : row.status;
+    const timing = jobTiming(row);
     return {job_id: id, parent_job_id: id === row.id ? null : row.id, status,
+      phase: id === row.id && !ticketExpired ? activePhase(row.status, timing) : undefined,
       progress: {current_stage: status, stages_done: status === 'done' ? 1 : 0, stages_total: 1, percent: status === 'done' ? 100 : 0},
       updated_at: new Date().toISOString(), error_message: ticketExpired ? 'upload_ticket_expired' : row.error_code,
       ...this.passwordSummary(row, id),
       password_required_artifacts: JSON.parse(row.password_artifacts),
       report_available: !!row.report_sha256, dispatch_uncertain: row.status === 'dispatch_uncertain',
-      retention_expires_at: new Date(row.expires_at).toISOString(), timing: jobTiming(row)};
+      retention_expires_at: new Date(row.expires_at).toISOString(), timing};
   }
   async fetch(request) {
     let input;

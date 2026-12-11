@@ -373,7 +373,8 @@ async def test_resume_rejects_different_manifest_and_does_not_replace_checkpoint
 
 
 @pytest.mark.asyncio
-async def test_cancelled_attempt_resumes_completed_stage_checkpoint(tmp_path):
+@pytest.mark.parametrize("async_observer", [False, True])
+async def test_cancelled_attempt_resumes_completed_stage_checkpoint(tmp_path, async_observer):
     source = tmp_path / "sample.txt"
     source.write_bytes(b"source")
     manifest = AnalysisManifest.for_local_file(source)
@@ -390,12 +391,18 @@ async def test_cancelled_attempt_resumes_completed_stage_checkpoint(tmp_path):
     with pytest.raises(asyncio.CancelledError):
         await first.run()
     events = []
+
+    async def publish(event):
+        await asyncio.sleep(0)
+        events.append(event)
+
+    record = publish if async_observer else events.append
     resumed = _runner(
         tmp_path,
         manifest,
         counter=counter,
-        on_stage_start=lambda: events.append("stage"),
-        on_final_report_start=lambda: events.append("final_report"),
+        on_stage_start=lambda: record("stage"),
+        on_final_report_start=lambda: record("final_report"),
     )
     continuation = CountingStage()
     continuation.name = "continuation"
