@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Resume the F-05 -> UX-01 release with the pinned operator tools' own journals.
+# Resume a pinned Demo release with the pinned operator tools' own journals.
 set -euo pipefail
 umask 077
 export PYTHONDONTWRITEBYTECODE=1
 
-old_commit=0413a2721b5d92e3bfa5242f451a7dd0cccedb4a
-commit=354ae07551ec641fd4f96d95055fd6739cd50bfa
-source_dir="$HOME/malscan-ux01-app"
-root="$HOME/.malscan-ux01-rollout"
+source "$(dirname "$0")/../acceptance/demo-release.sh"
+commit=$revision
+source_dir=$app
+root=$rollout
 tools="$source_dir/deployment/cloud-run"
 migration="$root/migration"
 new_plan="$migration/new-plan"
@@ -36,11 +36,11 @@ setup_status() { call python3 "$tools/setup-auto-update.py" status --plan-dir "$
 
 mode=${1:-status}
 [[ $# -le 1 && ( $mode == status || $mode == deploy ) ]] || fail '用法：deploy-ux01-gcp.sh [status|deploy]'
-head=$(git -C "$source_dir" rev-parse HEAD) || fail '先下載 UX-01 固定程式版本。'
-[[ $head == "$commit" ]] || fail '應用程式 checkout 版本與 UX-01 不符。'
+head=$(git -C "$source_dir" rev-parse HEAD) || fail "先下載 $label 固定程式版本。"
+[[ $head == "$commit" ]] || fail "應用程式 checkout 版本與 $label 不符。"
 dirty=$(git -C "$source_dir" status --porcelain --untracked-files=all)
-[[ -z $dirty ]] || fail 'UX-01 程式目錄有變更。請使用乾淨的固定版本。'
-[[ -s $source_pointer && -s $plan_pointer ]] || fail '請開啟完成 F-05 部署的 Google Cloud Shell。該環境應有日常維護的 source 與 plan 路徑。'
+[[ -z $dirty ]] || fail "$label 程式目錄有變更。請使用乾淨的固定版本。"
+[[ -s $source_pointer && -s $plan_pointer ]] || fail "請開啟完成 $predecessor 部署的 Google Cloud Shell。該環境應有日常維護的 source 與 plan 路徑。"
 
 if [[ $mode == deploy ]]; then
   mkdir -p "$root"
@@ -62,7 +62,7 @@ if [[ $mode == status ]]; then
     status=$(setup_status "$old_plan")
     printf '%s\n' "$status"
     jq -e --arg expected "$old_commit" '.source_commit == $expected and .registered_source_matches' \
-      <<< "$status" >/dev/null || fail '目前登記的來源與 F-05 不符。請核對舊 plan。'
+      <<< "$status" >/dev/null || fail "目前登記的來源與 $predecessor 不符。請核對舊 plan。"
     if [[ -s $root/maintenance-state-path ]]; then
       candidate=$(cat "$root/maintenance-state-path")
       if [[ -s $candidate/state.json ]]; then
@@ -84,13 +84,13 @@ check_pointers
 if [[ ! -f $migration/migration.json ]]; then
   status=$(setup_status "$old_plan")
   jq -e --arg expected "$old_commit" '.source_commit == $expected and .registered_source_matches' \
-    <<< "$status" >/dev/null || fail '目前登記的來源與 F-05 不符。請核對舊 plan。'
+    <<< "$status" >/dev/null || fail "目前登記的來源與 $predecessor 不符。請核對舊 plan。"
   [[ -s $root/old-source-path ]] || save_line "$root/old-source-path" "$old_source"
   [[ -s $root/old-plan-path ]] || save_line "$root/old-plan-path" "$old_plan"
   if ! jq -e '.phase == "installed_paused" and .scheduler_state == "PAUSED" and .automatic_updates_enabled == false' <<< "$status" >/dev/null; then
     if jq -e '.phase != "pausing"' <<< "$status" >/dev/null; then
       jq -e '.scheduler_state == "ENABLED" and .automatic_updates_enabled and .activation_heartbeat_verified' \
-        <<< "$status" >/dev/null || fail '舊排程或來源心跳與 F-05 基準不同。'
+        <<< "$status" >/dev/null || fail "舊排程或來源心跳與 $predecessor 基準不同。"
       jq -e '(.controller_in_flight or .controller_lease_present) | not' <<< "$status" >/dev/null ||
         pending '原控制器正在執行，請稍後重跑同一指令。'
     fi
@@ -102,8 +102,8 @@ if [[ ! -f $migration/migration.json ]]; then
     <<< "$status" >/dev/null || pending '等待已暫停的舊控制器完成，稍後重跑同一指令。'
 
   if [[ ! -e $root/maintenance-state-path ]]; then
-    release="db-$(date -u +%Y%m%dT%H%M%SZ)-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
-    save_line "$root/maintenance-state-path" "$root/$release"
+    db_release="db-$(date -u +%Y%m%dT%H%M%SZ)-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
+    save_line "$root/maintenance-state-path" "$root/$db_release"
   fi
   candidate=$(cat "$root/maintenance-state-path")
   maint=(python3 "$tools/maintain-demo.py")

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# UX-01 Cloud Shell release for the existing Demo Worker and Pages project.
+# Cloud Shell release for the existing Demo Worker and Pages project.
 set -euo pipefail
 umask 077
 
-sha=354ae07551ec641fd4f96d95055fd6739cd50bfa
-app="$HOME/malscan-ux01-app"
-state="$HOME/.malscan-ux01-rollout/web"
+source "$(dirname "$0")/../acceptance/demo-release.sh"
+sha=$revision
+state="$rollout/web"
 worker=malscan-v2-demo-control
 project=malscan-v2-demo
-tag="ux01-${sha:0:7}"
+tag="$release-${sha:0:7}"
 origin="https://$project.pages.dev"
 api="https://$worker.daluoter.workers.dev"
 
@@ -32,7 +32,7 @@ flock -n 9 || fail '另一個 Cloudflare 步驟正在執行，請等該指令結
 # Pages assets, baselines, upload intents and verified IDs survive disconnection.
 work=$(cat scratch-path 2>/dev/null || true)
 if [[ ! -f "$work/tools-ready" || ! -x "$work/deployment/cloudflare/node_modules/.bin/wrangler" ]]; then
-  work=$(mktemp -d /tmp/malscan-ux01-web.XXXXXXXX)
+  work=$(mktemp -d "/tmp/malscan-$release-web.XXXXXXXX")
   git -C "$app" archive "$sha" -- frontend deployment/cloudflare/package.json \
     deployment/cloudflare/package-lock.json | tar -x -C "$work"
   (cd "$work/deployment/cloudflare" && npm_config_cache="$work/npm-cache" npm ci --no-audit --no-fund)
@@ -50,7 +50,7 @@ if [[ "$action" == login ]]; then
 fi
 "$wrangler" whoami --json >/dev/null || fail '先執行 login，完成瀏覽器授權後再重跑本步驟。'
 
-config="$state/wrangler-ux01.json"
+config="$state/wrangler-$release.json"
 live_worker() { "$wrangler" deployments status --name "$worker" --json; }
 pages_list() { "$wrangler" pages deployment list --project-name="$project" --environment=production --json; }
 version_id() {
@@ -79,7 +79,7 @@ if [[ "$action" == prepare ]]; then
   downloaded="baseline/$worker/wrangler.jsonc"
   jq -e --arg origin "$origin" '.vars.ALLOWED_ORIGIN == $origin and .vars.GCP_PROJECT == "malscan-v2-poc"
     and .vars.GCP_REGION == "us-central1" and .vars.GCP_JOB == "malscan-v2-static-demo"' "$downloaded" >/dev/null ||
-    fail '下載的正式設定與 UX-01 Demo 的來源或 Cloud Run Job 不相符。'
+    fail "下載的正式設定與 $label Demo 的來源或 Cloud Run Job 不相符。"
   python3 "$app/deployment/cloudflare/prepare-feedback-config.py" --worker-name "$worker" \
     --source "$app/deployment/cloudflare/src/worker.mjs" --downloaded-config "$downloaded" --output "$config"
   "$wrangler" deploy --config "$config" --keep-vars --dry-run --outdir "$work/worker-dry-run" >worker-dry-run.log
@@ -117,7 +117,7 @@ worker_tag() {
 current=$(current_worker_id)
 current_tag=$(worker_tag "$current")
 if [[ "$current_tag" != "$tag" ]]; then
-  [[ "$action" == deploy ]] || fail '目前控制 Worker 未讀到 UX-01 版本。'
+  [[ "$action" == deploy ]] || fail "目前控制 Worker 未讀到 $label 版本。"
   [[ "$current" == "$(version_id < baseline/worker.json)" ]] ||
     fail '目前 Worker 版本與部署前讀回不同。請檢查 Cloudflare 部署紀錄。'
   [[ ! -e worker-submit-intent ]] ||
@@ -128,7 +128,7 @@ if [[ "$current_tag" != "$tag" ]]; then
   cmp <(jq -S . "baseline/$worker/wrangler.jsonc") <(jq -S . "$tmp/$worker/wrangler.jsonc") ||
     fail '正式設定在備份後有變更，請先核對差異與新的備份。'
   (set -C; printf '%s\n' "$sha" > worker-submit-intent)
-  "$wrangler" deploy --config "$config" --keep-vars --tag "$tag" --message "UX-01 $sha"
+  "$wrangler" deploy --config "$config" --keep-vars --tag "$tag" --message "$label $sha"
   current=$(current_worker_id)
   [[ "$(worker_tag "$current")" == "$tag" ]] || fail '等待 Worker 切換後重跑 deploy 讀回。'
 fi

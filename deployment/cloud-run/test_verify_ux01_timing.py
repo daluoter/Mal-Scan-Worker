@@ -1,9 +1,13 @@
 import copy
 import hashlib
 import importlib.util
+import io
 import json
+import sys
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 
@@ -110,8 +114,118 @@ class VerifyUx01Tests(unittest.TestCase):
             },
         }
 
-    def verify(self):
-        return tool.verify(self.reports, self.inventory, self.migration, self.image)
+    def verify(self, *, ux03=False):
+        return tool.verify(self.reports, self.inventory, self.migration, self.image, ux03=ux03)
+
+    def prepare_ux03(self):
+        plan = self.migration["plan"]
+        plan["source"]["source_commit"] = tool.UX03_PIN.read_text().strip()
+        canonical = json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()
+        self.migration["sha256"] = hashlib.sha256(canonical).hexdigest()
+        for report in self.reports:
+            report.update(
+                score=0,
+                verdict="clean",
+                report_revision=6,
+                results={
+                    "av_result": {"adapter": "cli", "infected": False, "database_version": "28208"},
+                    "yara_hits": [],
+                },
+                client_poll_timing={
+                    "dispatch_id": report["timing"]["dispatch_id"],
+                    "poll_count": 3,
+                    "total_round_trip_ms": 80,
+                    "terminal_round_trip_ms": 22,
+                    "terminal_poll_gap_ms": 3000,
+                },
+            )
+            report["analysis"]["static"]["stage_coverage"][1]["rules_version"] = "d" * 64
+            report["timing"]["worker"]["profile"] = {
+                "schema_version": 1,
+                "worker_peak_rss_kib": 128000,
+                "startup_import_us": 200,
+                "operations": {
+                    name: {
+                        "count": 6 if name in ("report_put", "revision_put") else 1,
+                        "total_us": 30,
+                    }
+                    for name in tool.timing.OPERATIONS
+                },
+            }
+
+    def test_ux03_is_opt_in_and_returns_only_allowlisted_metrics(self):
+        old_migration = copy.deepcopy(self.migration)
+        self.prepare_ux03()
+        with patch.dict(self.migration, old_migration), self.assertRaisesRegex(
+            tool.Incomplete, "UX-03"
+        ):
+            self.verify(ux03=True)
+        with self.assertRaisesRegex(tool.Incomplete, "UX-01"):
+            self.verify()
+        report = self.reports[0]
+        report["timing"]["worker"]["profile"]["operations"]["private"] = {
+            "count": 1,
+            "total_us": 20,
+        }
+        report["client_poll_timing"]["token"] = "private"
+        result = self.verify(ux03=True)
+        self.assertTrue(result["ux03_verified"])
+        self.assertNotIn("ux01_verified", result)
+        self.assertEqual(result["application_commit"], tool.UX03_PIN.read_text()[:7])
+        self.assertEqual(result["clamav_database_version"], "28208")
+        self.assertEqual(result["yara_rules_sha256"], "d" * 64)
+        sample = result["samples"][0]
+        self.assertEqual(sample["worker_profile"]["startup_import_ms"], 0.2)
+        self.assertEqual(sample["client_poll_timing"]["terminal_round_trip_ms"], 22)
+        self.assertEqual(sample["cloud_created_to_completion_s"], 60)
+        for value in (report["job_id"], report["timing"]["dispatch_id"], self.image, "private"):
+            self.assertNotIn(value, json.dumps(result))
+
+    def test_ux03_rejects_incomplete_or_inconsistent_profile(self):
+        self.prepare_ux03()
+        profile = self.reports[1]["timing"]["worker"]["profile"]
+        ops = profile["operations"]
+        for target, key, value, message in (
+            (profile, "startup_import_us", None, "Python"),
+            (profile, "worker_peak_rss_kib", 0, "記憶體"),
+            (ops, "pipeline_import", None, "pipeline_import"),
+            (ops["checkpoint_put"], "total_us", -1, "checkpoint_put"),
+            (ops["clamav_startup"], "total_us", 31, "ClamAV"),
+            (ops["revision_put"], "count", 7, "重複寫入"),
+        ):
+            with self.subTest(key=key, message=message), patch.dict(target, {key: value}):
+                with self.assertRaisesRegex(tool.Incomplete, message):
+                    self.verify(ux03=True)
+
+    def test_ux03_requires_terminal_poll_and_matching_scan_results(self):
+        self.prepare_ux03()
+        second = self.reports[1]
+        polls = second["client_poll_timing"]
+        for target, key, value, message in (
+            (polls, "dispatch_id", str(uuid4()), "終態輪詢"),
+            (polls, "terminal_round_trip_ms", None, "終態輪詢"),
+            (polls, "terminal_poll_gap_ms", None, "終態輪詢"),
+            (second, "score", 1, "分析結果"),
+            (second["results"]["av_result"], "database_version", "28209", "版本不同"),
+            (
+                second["analysis"]["static"]["stage_coverage"][1],
+                "rules_version",
+                "e" * 64,
+                "版本不同",
+            ),
+        ):
+            with self.subTest(key=key), patch.dict(target, {key: value}):
+                with self.assertRaisesRegex(tool.Incomplete, message):
+                    self.verify(ux03=True)
+
+    def test_ux03_cli_failure_returns_only_ux03_flag(self):
+        argv = "verify --ux03 --migration m --image-file i --inventory e a b".split()
+        output = io.StringIO()
+        with patch.object(sys, "argv", argv), patch.object(
+            tool.timing, "load", side_effect=OSError
+        ), redirect_stdout(output):
+            self.assertEqual(tool.main(), 1)
+        self.assertEqual(set(json.loads(output.getvalue())), {"ux03_verified", "reason"})
 
     def test_two_sequential_successful_samples_using_ready_image(self):
         result = self.verify()

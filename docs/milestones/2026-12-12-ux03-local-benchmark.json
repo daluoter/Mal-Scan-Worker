@@ -1,0 +1,394 @@
+{
+  "schema_version": 1,
+  "checklist_id": "UX-03",
+  "observed_date_taipei": "2026-12-12",
+  "scope": "Local CLI subprocess and loopback S3 fixture. No live R2, Cloud Run, production signature set or billing data.",
+  "baseline_commit": "6cb4fcf91a2249c2a0bfcde1cc622f4f06a1ffbf",
+  "baseline_application_commit": "6c64b437f7a2ae6d5e4c75978cee21c19c6568a0",
+  "candidate_application_commit": "7855035c0ec8c8e587159086681864d50cc24e9e",
+  "input": {
+    "name": "ux03-local.txt",
+    "size_bytes": 13,
+    "sha256": "0ba904eae8773b70c75333db4de2f3ac45a8ad4ddba1b242f0b3cfc199391dd8"
+  },
+  "method": {
+    "python": "3.12.14",
+    "clamav": "1.4.6 CLI, one non-matching local test signature",
+    "yara": "bundled rules, native compiler",
+    "object_request_delay_ms": 30.0,
+    "excluded_warmup_per_build": 1,
+    "pairs": 5,
+    "order": [
+      "baseline first",
+      "candidate first",
+      "baseline first",
+      "candidate first",
+      "baseline first"
+    ],
+    "resource_accounting": "Linux wait4, ru_maxrss and user + system CPU. Wall clock spans process creation to exit. Terminal time is the local store receiving the signed status after injected latency.",
+    "operations": "Worker operations include attempts. Nested durations must not be added. The status PUT carrying this profile is excluded from status_put and counted by the HTTP fixture."
+  },
+  "verified_in_every_run": {
+    "file_sha256_matches": true,
+    "signed_checkpoints_and_statuses": true,
+    "selected_revision_hash_matches": true,
+    "report_complete": true,
+    "static": "complete",
+    "batch": "complete",
+    "verdict": "clean",
+    "score": 0,
+    "stages": {
+      "file-type": "ok",
+      "clamav": "ok",
+      "yara": "ok",
+      "ioc-extract": "ok",
+      "deobfuscation": "ok",
+      "format-analysis": "skipped",
+      "archive-extract": "skipped",
+      "document-analysis": "skipped",
+      "sandbox": "skipped"
+    }
+  },
+  "fixed_release_comparison": {
+    "baseline": {
+      "medians": {
+        "wall_ms": 2751.501,
+        "entry_to_terminal_ms": 1714,
+        "scan_to_save_ms": 948,
+        "save_ms": 197,
+        "peak_rss_kib": 127432,
+        "cpu_ms": 1457.323,
+        "put_payload_bytes": 691250
+      },
+      "measurements_in_pair_order": {
+        "wall_ms": [
+          2598.286,
+          2828.799,
+          2883.867,
+          2617.988,
+          2751.501
+        ],
+        "entry_to_terminal_ms": [
+          1628,
+          1740,
+          1714,
+          1718,
+          1670
+        ],
+        "scan_to_save_ms": [
+          917,
+          954,
+          948,
+          962,
+          919
+        ],
+        "save_ms": [
+          193,
+          201,
+          193,
+          203,
+          197
+        ],
+        "peak_rss_kib": [
+          127220,
+          127948,
+          127432,
+          127672,
+          127272
+        ],
+        "cpu_ms": [
+          1274.113,
+          1472.27,
+          1548.394,
+          1264.157,
+          1457.323
+        ],
+        "put_payload_bytes": [
+          691250,
+          691250,
+          691250,
+          691049,
+          691250
+        ]
+      },
+      "per_run": {
+        "requests": {
+          "GET_manifests": 1,
+          "GET_controls": 1,
+          "DELETE_controls": 1,
+          "PUT_statuses": 11,
+          "GET_uploads": 1,
+          "PUT_artifacts": 1,
+          "PUT_checkpoints": 10,
+          "GET_artifacts": 1,
+          "PUT_report_alias": 7,
+          "PUT_revision": 8
+        },
+        "total_puts": 37,
+        "same_key_identical_revision_rewrites": 1,
+        "final_report_revision": 7
+      }
+    },
+    "candidate": {
+      "medians": {
+        "wall_ms": 2344.317,
+        "entry_to_terminal_ms": 1424,
+        "scan_to_save_ms": 759,
+        "save_ms": 168,
+        "peak_rss_kib": 127280,
+        "cpu_ms": 1229.236,
+        "put_payload_bytes": 540405
+      },
+      "measurements_in_pair_order": {
+        "wall_ms": [
+          2303.476,
+          2667.429,
+          2328.236,
+          2344.317,
+          2472.807
+        ],
+        "entry_to_terminal_ms": [
+          1417,
+          1546,
+          1408,
+          1424,
+          1434
+        ],
+        "scan_to_save_ms": [
+          764,
+          777,
+          759,
+          757,
+          757
+        ],
+        "save_ms": [
+          174,
+          170,
+          164,
+          168,
+          163
+        ],
+        "peak_rss_kib": [
+          127040,
+          127416,
+          127456,
+          126980,
+          127280
+        ],
+        "cpu_ms": [
+          1176.025,
+          1479.253,
+          1211.281,
+          1229.236,
+          1350.41
+        ],
+        "put_payload_bytes": [
+          540405,
+          540405,
+          540405,
+          540246,
+          540405
+        ]
+      },
+      "per_run": {
+        "requests": {
+          "GET_manifests": 1,
+          "GET_controls": 1,
+          "DELETE_controls": 1,
+          "PUT_statuses": 10,
+          "GET_uploads": 1,
+          "PUT_artifacts": 1,
+          "PUT_checkpoints": 8,
+          "GET_artifacts": 1,
+          "PUT_report_alias": 6,
+          "PUT_revision": 6
+        },
+        "total_puts": 31,
+        "same_key_identical_revision_rewrites": 0,
+        "final_report_revision": 6
+      },
+      "median_profile_us": {
+        "startup_import_us": 748237,
+        "operations": {
+          "artifact_fetch": {
+            "count": 1,
+            "total_us": 32484
+          },
+          "artifact_put": {
+            "count": 1,
+            "total_us": 31566
+          },
+          "checkpoint_put": {
+            "count": 8,
+            "total_us": 255921
+          },
+          "clamav_cli": {
+            "count": 1,
+            "total_us": 11694
+          },
+          "clamav_startup": {
+            "count": 1,
+            "total_us": 9272
+          },
+          "clamav_version": {
+            "count": 1,
+            "total_us": 4384
+          },
+          "pipeline_import": {
+            "count": 1,
+            "total_us": 206034
+          },
+          "report_put": {
+            "count": 6,
+            "total_us": 192939
+          },
+          "revision_put": {
+            "count": 6,
+            "total_us": 192378
+          },
+          "source_fetch": {
+            "count": 1,
+            "total_us": 33742
+          },
+          "status_put": {
+            "count": 9,
+            "total_us": 282196
+          },
+          "yara_compile": {
+            "count": 6,
+            "total_us": 33579
+          }
+        }
+      }
+    }
+  },
+  "earlier_local_comparison": {
+    "scope": "Before additional handling of already restored stage groups. Same fixture and request counts, separate five pairs.",
+    "baseline": {
+      "medians": {
+        "wall_ms": 2655.66,
+        "entry_to_terminal_ms": 1684,
+        "scan_to_save_ms": 927,
+        "save_ms": 194,
+        "peak_rss_kib": 127464,
+        "cpu_ms": 1363.064,
+        "put_payload_bytes": 691250
+      },
+      "measurements_in_pair_order": {
+        "wall_ms": [
+          2648.066,
+          2655.66,
+          2577.329,
+          2817.596,
+          2727.293
+        ],
+        "entry_to_terminal_ms": [
+          1684,
+          1684,
+          1620,
+          1684,
+          1654
+        ],
+        "scan_to_save_ms": [
+          920,
+          927,
+          918,
+          977,
+          939
+        ],
+        "save_ms": [
+          194,
+          192,
+          193,
+          203,
+          196
+        ],
+        "peak_rss_kib": [
+          127464,
+          127476,
+          127572,
+          127148,
+          127400
+        ],
+        "cpu_ms": [
+          1354.804,
+          1363.064,
+          1269.558,
+          1487.601,
+          1425.171
+        ],
+        "put_payload_bytes": [
+          691250,
+          691049,
+          691049,
+          691250,
+          691250
+        ]
+      }
+    },
+    "candidate": {
+      "medians": {
+        "wall_ms": 2498.707,
+        "entry_to_terminal_ms": 1447,
+        "scan_to_save_ms": 763,
+        "save_ms": 165,
+        "peak_rss_kib": 127308,
+        "cpu_ms": 1385.637,
+        "put_payload_bytes": 540406
+      },
+      "measurements_in_pair_order": {
+        "wall_ms": [
+          2498.707,
+          2582.897,
+          2288.738,
+          2693.962,
+          2367.688
+        ],
+        "entry_to_terminal_ms": [
+          1429,
+          1550,
+          1419,
+          1649,
+          1447
+        ],
+        "scan_to_save_ms": [
+          751,
+          787,
+          763,
+          900,
+          761
+        ],
+        "save_ms": [
+          174,
+          165,
+          162,
+          166,
+          163
+        ],
+        "peak_rss_kib": [
+          127296,
+          127732,
+          127308,
+          127216,
+          127444
+        ],
+        "cpu_ms": [
+          1385.637,
+          1464.634,
+          1182.272,
+          1459.111,
+          1254.793
+        ],
+        "put_payload_bytes": [
+          540405,
+          540407,
+          540406,
+          540405,
+          540406
+        ]
+      }
+    }
+  },
+  "production_acceptance": null,
+  "billing_delta": null
+}

@@ -41,8 +41,8 @@
 | `dispatch_accepted_to_worker_entry` | 收到派送回覆 → Python 進入 `execute_cloud`，包含排程、容器與直至此入口的程序初始化 |
 | `worker_entry_to_first_stage` | Python 入口 → 本次 dispatch 首次呼叫分析 stage |
 | `scan_to_final_report_start` | 首個 stage → 根工作開始組裝最終報告，涵蓋子檔、中間 checkpoint 與階段報告寫入 |
-| `final_report_save` | 開始組裝最終根報告 → 完成最後一份不可變報告的寫入，包含中間的報告發布和最終 checkpoint |
-| `saved_to_terminal_status_publish` | 報告寫入返回 → R2 記錄已簽署終態物件的上傳時間 |
+| `final_report_save` | 開始組裝最終根報告 → 確認最後一份不可變報告已保存，含中間發布和最終 checkpoint。自 [UX-03](ux-03-bottlenecks.md) 起，若已寫入相同版本，核對摘要後省去重寫 |
+| `saved_to_terminal_status_publish` | 報告保存確認 → R2 記錄已簽署終態物件的上傳時間 |
 | `status_publish_to_control_observation` | R2 終態物件上傳 → 控制層首次驗證及接受該狀態，可能包含等待下次輪詢的時間 |
 
 `post_upload_to_terminal_status_ms` 直接用上傳保存與終態發布的兩個時間點相減。瀏覽器往返與服務端派送有重疊，須分開讀。控制層、Python 與 R2 各使用自己的時鐘，跨服務差值是估計值。派送回執可能晚於程序開始。舊資料、回覆遺失、時計倒序或缺少端點的區段以 `null` 表示。

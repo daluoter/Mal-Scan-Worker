@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check two UX-01 Pages downloads against their read-only Cloud Run evidence."""
+"""Check two UX-01 or UX-03 Pages downloads against read-only Cloud Run evidence."""
 
 import argparse
 import hashlib
@@ -18,6 +18,7 @@ timing = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(timing)
 
 COMMIT = "354ae07551ec641fd4f96d95055fd6739cd50bfa"
+UX03_PIN = Path(__file__).resolve().parents[1] / "acceptance" / "ux03-commit.txt"
 FIXTURE = b"Hello world!\n"
 IMAGE = (
     r"us-central1-docker\.pkg\.dev/malscan-v2-poc/malscan-v2-poc/full-worker@sha256:[0-9a-f]{64}"
@@ -41,16 +42,25 @@ def uuid4(value):
         return False
 
 
-def check_release(migration, image):
+def check_release(migration, image, *, ux03=False):
+    commit = COMMIT
+    if ux03:
+        try:
+            commit = UX03_PIN.read_text().strip()
+        except OSError as error:
+            raise Incomplete("找不到 UX-03 固定版本檔。請使用本次的部署工具。") from error
+        require(re.fullmatch("[0-9a-f]{40}", commit), "請核對 UX-03 的固定版本檔。")
+    release = "UX-03" if ux03 else "UX-01"
     plan = migration["plan"]
     canonical = json.dumps(plan, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     require(
         migration.get("sha256") == hashlib.sha256(canonical).hexdigest()
         and plan.get("scope") == "guarded_database_update_source_migration"
-        and plan["source"].get("source_commit") == COMMIT,
-        "請使用 UX-01 部署留下的 migration.json，確認程式版本是 354ae07。",
+        and plan["source"].get("source_commit") == commit,
+        f"請使用 {release} 部署留下的 migration.json，確認程式版本是 {commit[:7]}。",
     )
     require(re.fullmatch(IMAGE, image), "請使用 GCP 部署確認 READY 時保存的 gcp-image。")
+    return commit
 
 
 def check_sample(report, inventory, image, label):
@@ -137,17 +147,70 @@ def check_sample(report, inventory, image, label):
     return sample
 
 
-def verify(reports, inventory, migration, image):
-    check_release(migration, image)
+def check_bottlenecks(report, sample, label):
+    """The UX-03 fixture is a fresh CLI process and one ordinary, clean root file."""
+    profile = sample.get("worker_profile", {})
+    require(
+        "startup_import_ms" in profile and profile.get("worker_peak_rss_kib", 0) > 0,
+        f"{label}缺少 Python 匯入時間或掃描程式記憶體峰值。請核對 Job 與控制 Worker 版本。",
+    )
+    operations = profile.get("operations", {})
+    for name in timing.OPERATIONS:
+        require(name in operations, f"{label}缺少有效的 {name} 量測。請核對完整的根報告。")
+    require(
+        operations["clamav_startup"]["count"] == operations["clamav_cli"]["count"]
+        and operations["clamav_startup"]["total_ms"] <= operations["clamav_cli"]["total_ms"],
+        f"{label}的 ClamAV 啟動與完整指令量測不一致。",
+    )
+    require(
+        timing.nonnegative(report.get("report_revision"))
+        and operations["report_put"]["count"]
+        == operations["revision_put"]["count"]
+        == report.get("report_revision"),
+        f"{label}的報告寫入次數與最終版本不符。請核對是否重複寫入。",
+    )
+    polls = sample.get("client_poll_timing", {})
+    require(
+        polls.get("terminal_round_trip_ms") is not None
+        and polls.get("terminal_poll_gap_ms") is not None,
+        f"{label}缺少同一派送的終態輪詢。請留在原工作頁等候自動開啟報告，再下載 JSON。",
+    )
+    results = report.get("results") or {}
+    av = results.get("av_result") or {}
+    require(
+        report.get("verdict") == "clean"
+        and timing.nonnegative(report.get("score"))
+        and report["score"] == 0
+        and av.get("infected") is False
+        and results.get("yara_hits") == [],
+        f"{label}的固定文字檔分析結果不符。請核對風險與掃描結果。",
+    )
+    database = av.get("database_version")
+    coverage = report["analysis"]["static"]["stage_coverage"]
+    rules = next(row.get("rules_version") for row in coverage if row.get("stage") == "yara")
+    require(
+        av.get("adapter") == "cli"
+        and isinstance(database, str)
+        and re.fullmatch("[0-9]+", database)
+        and isinstance(rules, str)
+        and re.fullmatch("[0-9a-f]{64}", rules),
+        f"{label}缺少 ClamAV CLI 病毒庫版本或 YARA 規則摘要。",
+    )
+    return database, rules
+
+
+def verify(reports, inventory, migration, image, *, ux03=False):
+    commit = check_release(migration, image, ux03=ux03)
     require(
         inventory.get("scope") == "read_only_cloud_demo_inventory"
         and inventory.get("project_id") == "malscan-v2-poc"
         and inventory.get("region") == "us-central1",
         "請使用正式專案的 collect-demo-evidence.py 輸出。",
     )
+    labels = ("第一筆", "第二筆")
     first, second = samples = [
         check_sample(report, inventory, image, label)
-        for report, label in zip(reports, ("第一筆", "第二筆"), strict=True)
+        for report, label in zip(reports, labels, strict=True)
     ]
     require(
         first["job_id"] != second["job_id"]
@@ -159,9 +222,9 @@ def verify(reports, inventory, migration, image):
         reports[0]["timing"]["status_committed_at_ms"], reports[1]["timing"]["upload_started_at_ms"]
     )
     require(gap is not None, "請先放第一筆完成的報告，再放完成後才上傳的第二筆。")
-    return {
-        "ux01_verified": True,
-        "application_commit": COMMIT[:7],
+    result = {
+        "ux03_verified" if ux03 else "ux01_verified": True,
+        "application_commit": commit[:7],
         "first_observed_done_to_next_server_upload_ms": gap,
         "samples": [
             {
@@ -179,10 +242,27 @@ def verify(reports, inventory, migration, image):
             for i, row in enumerate(samples, 1)
         ],
     }
+    if ux03:
+        versions = [
+            check_bottlenecks(report, sample, label)
+            for report, sample, label in zip(reports, samples, labels, strict=True)
+        ]
+        require(versions[0] == versions[1], "兩筆的 ClamAV 病毒庫或 YARA 規則版本不同。")
+        result["clamav_database_version"], result["yara_rules_sha256"] = versions[0]
+        for output, sample in zip(result["samples"], samples, strict=True):
+            output.update(
+                worker_profile=sample["worker_profile"],
+                client_poll_timing=sample["client_poll_timing"],
+                cloud_created_to_completion_s=sample["cloud_run"][
+                    "elapsed_created_to_completion_seconds"
+                ],
+            )
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ux03", action="store_true", help="Require the UX-03 release and metrics")
     parser.add_argument("--migration", type=Path, required=True)
     parser.add_argument(
         "--image-file", type=Path, required=True, help="Immutable READY image saved by this rollout"
@@ -196,22 +276,24 @@ def main():
         help="Pages root reports in upload order (first, next)",
     )
     args = parser.parse_args()
+    verified = "ux03_verified" if args.ux03 else "ux01_verified"
     try:
         result = verify(
             [timing.load(path) for path in args.reports],
             timing.load(args.inventory),
             timing.load(args.migration),
             args.image_file.read_text().strip(),
+            ux03=args.ux03,
         )
     except Incomplete as error:
-        result = {"ux01_verified": False, "reason": str(error)}
+        result = {verified: False, "reason": str(error)}
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         result = {
-            "ux01_verified": False,
+            verified: False,
             "reason": "請核對四份 JSON 與 gcp-image 的路徑、格式及來源。",
         }
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
-    return 0 if result["ux01_verified"] else 1
+    return 0 if result[verified] else 1
 
 
 if __name__ == "__main__":
