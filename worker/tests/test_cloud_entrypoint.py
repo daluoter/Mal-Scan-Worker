@@ -200,7 +200,45 @@ async def test_signed_dispatch_timing_tracks_first_stage_and_confirmed_final_wri
     }
     if not save_fails:
         expected["final_report_saved_at_ms"] = started_ms + 50
+    profile = status["timing"].pop("profile")
+    assert profile["schema_version"] == 1
+    assert profile["operations"]["revision_put"]["count"] == 2
+    assert profile["operations"]["status_put"]["count"] == 4
+    assert all(row["total_us"] >= 0 for row in profile["operations"].values())
     assert status["timing"] == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", [False, True])
+async def test_final_snapshot_is_confirmed_without_rewriting_its_revision(tmp_path, changed):
+    config, _, _, key, source, result = setup_control(tmp_path)
+
+    class Runner:
+        def __init__(self, *, on_report, **_):
+            self.publish = on_report
+
+        async def run(self, *, resume):
+            report = {"report_revision": 1, "artifacts": [], "score": 0}
+            await self.publish(report)
+            if changed:
+                report["score"] = 1
+            return report
+
+    execution = execute_cloud(
+        config, source_store=source, result_store=result, key=key, runner_type=Runner
+    )
+    if changed:
+        with pytest.raises(ValueError, match="revision changed"):
+            await execution
+    else:
+        await execution
+    status = open_envelope(result.documents[config.status_key], key)
+    assert status["status"] == ("failed" if changed else "done")
+    assert status["timing"]["profile"]["operations"]["revision_put"]["count"] == 1
+    assert ("final_report_saved_at_ms" in status["timing"]) is not changed
+    stored = result.documents[status["report_key"]]
+    assert stored["score"] == 0
+    assert hashlib.sha256(canonical(stored)).hexdigest() == status["report_sha256"]
 
 
 @pytest.mark.asyncio

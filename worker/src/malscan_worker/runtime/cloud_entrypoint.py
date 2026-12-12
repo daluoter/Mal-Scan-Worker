@@ -14,6 +14,7 @@ import hmac
 import json
 import os
 import re
+import resource
 import signal
 import sys
 import time
@@ -22,11 +23,31 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from malscan_worker import _PACKAGE_START_NS
 from malscan_worker.budget import BudgetLimits
 from malscan_worker.config import get_settings
+from malscan_worker.dispatch_metrics import Operations, collect, measure
 from malscan_worker.runtime.batch import RootBatchRunner
 from malscan_worker.runtime.manifest import AnalysisManifest, validate_key
 from malscan_worker.runtime.store import S3ObjectStore
+
+# Only the one-shot module entry point has a known package-import boundary.
+_STARTUP_IMPORT_US = (
+    (time.perf_counter_ns() - _PACKAGE_START_NS) // 1000 if __name__ == "__main__" else None
+)
+
+
+def _profile(operations: Operations) -> dict[str, Any]:
+    profile: dict[str, Any] = {"schema_version": 1, "operations": operations}
+    if _STARTUP_IMPORT_US is not None:
+        profile["startup_import_us"] = _STARTUP_IMPORT_US
+    if sys.platform == "linux":
+        profile["worker_peak_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        # Linux reports the largest completed child, not a sum or container peak.
+        child_peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+        if child_peak:
+            profile["child_peak_rss_kib"] = child_peak
+    return profile
 
 
 def canonical(document: Any) -> bytes:
@@ -240,7 +261,8 @@ class ExpiringResultStore:
 
     async def fetch(self, *args: Any, **kwargs: Any) -> Path:
         self.check()
-        path: Path = await self.store.fetch(*args, **kwargs)
+        with measure("artifact_fetch"):
+            path: Path = await self.store.fetch(*args, **kwargs)
         self.check()
         return path
 
@@ -252,7 +274,8 @@ class ExpiringResultStore:
 
     async def put_file(self, *args: Any, **kwargs: Any) -> str:
         self.check()
-        result: str = await self.store.put_file(*args, **kwargs)
+        with measure("artifact_put"):
+            result: str = await self.store.put_file(*args, **kwargs)
         self.check()
         return result
 
@@ -340,6 +363,8 @@ async def execute_cloud(
     latest_waiting: list[str] = []
 
     async def publish_status(status: str, error_code: str | None = None) -> None:
+        # Snapshot before the terminal PUT: its own duration cannot be in its payload.
+        observed = timing if status == "scanning" else {**timing, "profile": _profile(operations)}
         document = {
             "status_version": 1,
             "job_id": config.root_job_id,
@@ -352,9 +377,11 @@ async def execute_cloud(
             "report_sha256": latest_report_sha256,
             "password_required_artifacts": latest_waiting,
             "error_code": error_code,
-            "timing": timing,
+            "timing": observed,
         }
-        await result_store.put_json(config.status_key, seal(document, key))
+        envelope = seal(document, key)
+        with measure("status_put"):
+            await result_store.put_json(config.status_key, envelope)
 
     # Parallel stage starts share one publication. Finish the write before a
     # later snapshot or terminal failure can replace this same status key.
@@ -384,7 +411,16 @@ async def execute_cloud(
         report_key = (
             f"reports/{config.root_job_id}/{config.attempt_id}/{config.dispatch_id}/{revision}.json"
         )
-        await result_store.put_json(report_key, report)
+        # RootBatchRunner publishes its final snapshot before committing the
+        # checkpoint. Confirm that exact revision after run() returns, without
+        # rewriting it. A different payload must never replace an immutable key.
+        digest = hashlib.sha256(canonical(report)).hexdigest()
+        if report_key == latest_report_key:
+            if digest != latest_report_sha256:
+                raise ValueError("Published report revision changed")
+        else:
+            with measure("revision_put"):
+                await result_store.put_json(report_key, report)
         if final:
             timing["final_report_saved_at_ms"] = time.time_ns() // 1_000_000
         waiting = sorted(
@@ -393,7 +429,7 @@ async def execute_cloud(
             if item.get("status") == "password_required"
         )
         latest_report_key = report_key
-        latest_report_sha256 = hashlib.sha256(canonical(report)).hexdigest()
+        latest_report_sha256 = digest
         latest_waiting = waiting
         status = (
             "failed"
@@ -406,7 +442,7 @@ async def execute_cloud(
         )
         await publish_status(status, error_code)
 
-    try:
+    async def run_and_publish() -> dict[str, Any]:
         # The initial signed state also proves startup before the first report.
         await publish_status("scanning")
         runner = runner_type(
@@ -425,8 +461,13 @@ async def execute_cloud(
             on_stage_start=lambda: publish_phase_start("first_stage_started_at_ms"),
             on_final_report_start=lambda: publish_phase_start("final_report_started_at_ms"),
         )
-        report = await runner.run(resume=control["resume"])
+        report: dict[str, Any] = await runner.run(resume=control["resume"])
         await publish(report, final=True)
+        return report
+
+    try:
+        with collect() as operations:
+            report = await run_and_publish()
     except (Exception, asyncio.CancelledError) as exc:
         try:
             # Preserve the last immutable partial snapshot. Never persist the

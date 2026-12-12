@@ -14,10 +14,36 @@ const TIMING_COLUMNS = ['upload_started_at_ms', 'upload_completed_at_ms', 'dispa
   'dispatch_accepted_at_ms', 'status_published_at_ms', 'status_committed_at_ms'];
 const WORKER_TIMESTAMPS = ['worker_entered_at_ms', 'first_stage_started_at_ms',
   'final_report_started_at_ms', 'final_report_saved_at_ms'];
-function workerTiming(timing) {
+const PROFILE_OPERATIONS = ['pipeline_import', 'clamav_cli', 'clamav_version', 'clamav_startup',
+  'yara_compile', 'checkpoint_put', 'report_put', 'revision_put', 'status_put', 'source_fetch',
+  'artifact_fetch', 'artifact_put'];
+const nonnegativeInteger = value => Number.isSafeInteger(value) && value >= 0;
+
+// Only known numeric totals from the terminal snapshot belong in a public report.
+function workerProfile(profile) {
+  if (profile?.schema_version !== 1 || !profile.operations
+    || typeof profile.operations !== 'object' || Array.isArray(profile.operations)) return;
+  const operations = {};
+  for (const name of PROFILE_OPERATIONS) {
+    const entry = profile.operations[name];
+    if (Number.isSafeInteger(entry?.count) && entry.count > 0 && nonnegativeInteger(entry.total_us)) {
+      operations[name] = {count: entry.count, total_us: entry.total_us};
+    }
+  }
+  const metrics = {};
+  for (const field of ['startup_import_us', 'worker_peak_rss_kib', 'child_peak_rss_kib']) {
+    if (nonnegativeInteger(profile[field])) metrics[field] = profile[field];
+  }
+  if (Object.keys(operations).length || Object.keys(metrics).length) {
+    return {schema_version: 1, ...metrics, operations};
+  }
+}
+function workerTiming(timing, terminal) {
   if (timing?.schema_version !== 1) return null;
-  const points = WORKER_TIMESTAMPS.filter(field => Number.isSafeInteger(timing[field]) && timing[field] >= 0);
-  return points.length ? {schema_version: 1, ...Object.fromEntries(points.map(field => [field, timing[field]]))} : null;
+  const points = WORKER_TIMESTAMPS.filter(field => nonnegativeInteger(timing[field]));
+  const profile = terminal ? workerProfile(timing.profile) : undefined;
+  if (!points.length && !profile) return null;
+  return {schema_version: 1, ...Object.fromEntries(points.map(field => [field, timing[field]])), profile};
 }
 function jobTiming(row) {
   return {schema_version: 1, dispatch_id: row.dispatch_id, dispatch_sequence: row.dispatch_sequence,
@@ -380,7 +406,7 @@ export class DemoControl extends DurableObject {
     const timedOut = status.status === 'scanning' && row.dispatch_deadline_at && row.dispatch_deadline_at <= Date.now();
     const code = timedOut ? 'analysis_status_timeout' : status.status === 'failed' ? 'analysis_failed' : null;
     const terminal = ['done', 'password_required', 'failed'].includes(status.status);
-    const timing = workerTiming(status.timing);
+    const timing = workerTiming(status.timing, terminal);
     // Awaiting R2 and crypto permits interleaving. Compare the current durable
     // state when committing, rather than assuming the original row is current.
     // Terminal statuses absorb older snapshots within this dispatch; report

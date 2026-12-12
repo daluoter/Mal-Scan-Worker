@@ -16,12 +16,14 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 import pyzipper
 from malscan_worker.budget import BudgetLimits
+from malscan_worker.dispatch_metrics import collect
 from malscan_worker.runtime import (
     AnalysisManifest,
     LocalObjectStore,
     RootBatchRunner,
     S3ObjectStore,
 )
+from malscan_worker.runtime.checkpoint import verify_state
 from malscan_worker.runtime.manifest import SourceReference, file_identity
 from malscan_worker.stages.archive_extract import ArchiveExtractStage
 from malscan_worker.stages.base import StageResult
@@ -229,6 +231,60 @@ async def test_nested_different_passwords_resume_same_tree_without_rescanning(tm
     for secret in ("outer-test-secret", "inner-test-secret", "incorrect-test-secret"):
         assert secret not in persisted
         assert secret not in json.dumps(final)
+
+
+@pytest.mark.asyncio
+async def test_each_stage_group_has_one_durable_checkpoint_before_publication(tmp_path):
+    source = tmp_path / "sample.txt"
+    source.write_bytes(b"Hello world!\n")
+    manifest = AnalysisManifest.for_local_file(source)
+    published = []
+
+    async def observe(report):
+        saved = await runner.result_store.read_json(runner.checkpoint_key)
+        verify_state(saved, runner.checkpoint_secret)
+        root = saved["artifacts"][manifest.root_job_id]
+        stages = [item["stage_name"] for item in root["stage_results"]]
+        assert stages == [item["stage_name"] for item in report["stages"]]
+        published.append((root["status"], len(stages)))
+
+    runner = _runner(tmp_path, manifest, on_report=observe)
+    with collect() as operations:
+        final = await runner.run()
+    # Three parallel stages, then format, archive and document analysis.
+    assert published == [("running", n) for n in (3, 4, 5, 6)] + [("done", 6)]
+    assert operations["report_put"]["count"] == final["report_revision"] == 5
+    # Initial state, four groups, artifact completion and final report commit.
+    assert operations["checkpoint_put"]["count"] == 7
+    committed = await runner.result_store.read_json(runner.checkpoint_key)
+    verify_state(committed, runner.checkpoint_secret)
+    assert committed["report_revision"] == final["report_revision"]
+
+
+@pytest.mark.asyncio
+async def test_last_group_publication_failure_resumes_without_rescanning(tmp_path):
+    source = tmp_path / "sample.txt"
+    source.write_bytes(b"Hello world!\n")
+    manifest = AnalysisManifest.for_local_file(source)
+
+    async def fail_after_last_group(report):
+        if report["job_status"] == "scanning" and len(report["stages"]) == 6:
+            raise OSError("Last partial report failed")
+
+    first = _runner(tmp_path, manifest, on_report=fail_after_last_group)
+    with pytest.raises(OSError, match="Last partial report failed"):
+        await first.run()
+    first.checkpoint_path.unlink()
+    source.unlink()
+    started = AsyncMock()
+    published = AsyncMock()
+    resumed = _runner(tmp_path, manifest, on_stage_start=started, on_report=published)
+    report = await resumed.run(resume=True)
+    started.assert_not_called()
+    # Never replace the saved six-stage result with an earlier subset.
+    published.assert_awaited_once_with(report)
+    assert report["job_status"] == "done" and report["report_complete"]
+    assert len(report["stages"]) == 6
 
 
 @pytest.mark.asyncio

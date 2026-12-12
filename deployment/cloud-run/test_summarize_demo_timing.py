@@ -77,11 +77,59 @@ class DemoTimingTest(unittest.TestCase):
 
     def test_legacy_status_and_child(self):
         sample = timing.summarize({"job_id": "root", "status": "queued"}, {})
+        self.assertNotIn("worker_profile", sample)
+        self.assertNotIn("client_poll_timing", sample)
         self.assertIsNone(sample["report_complete"])
         self.assertIsNone(sample["static_analysis_status"])
         self.assertTrue(all(value is None for value in sample["intervals_ms"].values()))
         with self.assertRaises(ValueError):
             timing.summarize(dict(self.sample, parent_job_id="other"), {})
+
+    def test_profile_preserves_measured_zero_and_omits_unknown_or_invalid_fields(self):
+        self.sample["timing"]["worker"]["profile"] = {
+            "schema_version": 1, "startup_import_us": 3210, "worker_peak_rss_kib": 900,
+            "operations": {
+                "checkpoint_put": {"count": 2, "total_us": 11200, "key": "private"},
+                "yara_compile": {"count": 1, "total_us": 0},
+                "clamav_startup": {"count": 1, "total_us": -1},
+                "clamav_version": {"count": True, "total_us": 10},
+                "unknown": {"count": 7, "total_us": 100},
+            },
+        }
+        self.assertEqual(timing.summarize(self.sample, {})["worker_profile"], {
+            "startup_import_ms": 3.21, "worker_peak_rss_kib": 900,
+            "operations": {
+                "checkpoint_put": {"count": 2, "total_ms": 11.2},
+                "yara_compile": {"count": 1, "total_ms": 0},
+            },
+        })
+
+    def test_invalid_schema_does_not_expose_metrics(self):
+        root = self.sample["timing"]
+        worker = root["worker"]
+        profile = worker["profile"] = {
+            "schema_version": 1, "startup_import_us": 10, "operations": {}
+        }
+        for section in (profile, worker, root):
+            section["schema_version"] = True
+            self.assertNotIn("worker_profile", timing.summarize(self.sample, {}))
+            section["schema_version"] = 1
+
+    def test_browser_poll_timing_belongs_to_the_report_dispatch(self):
+        polls = {
+            "dispatch_id": "previous", "poll_count": 3, "total_round_trip_ms": 112,
+            "terminal_round_trip_ms": 42, "terminal_poll_gap_ms": 3012,
+        }
+        self.sample["client_poll_timing"] = polls
+        self.assertNotIn("client_poll_timing", timing.summarize(self.sample, {}))
+        polls["dispatch_id"] = "dispatch"
+        self.assertEqual(
+            timing.summarize(self.sample, {})["client_poll_timing"]["terminal_poll_gap_ms"], 3012
+        )
+        polls["terminal_round_trip_ms"] = None
+        self.assertIsNone(
+            timing.summarize(self.sample, {})["client_poll_timing"]["terminal_poll_gap_ms"]
+        )
 
     def test_provider_join_requires_exact_observed_pair(self):
         pairs = [

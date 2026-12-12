@@ -6,7 +6,9 @@ import asyncio
 import fcntl
 import json
 import shutil
+import sys
 import tempfile
+import time
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import asdict
@@ -26,6 +28,7 @@ from malscan.scoring.engine import score_direct_evidence
 from malscan.scoring.tree import apply_descendant_risk
 
 from malscan_worker.budget import BudgetExceeded, BudgetLimits, InMemoryRootBudget
+from malscan_worker.dispatch_metrics import measure, record_duration
 from malscan_worker.exceptions import ArchivePasswordRequiredError, ArchiveWrongPasswordError
 from malscan_worker.reporting import build_password_attempts_exhausted_report
 from malscan_worker.runtime.checkpoint import load_secret, sign_state, verify_state
@@ -135,7 +138,8 @@ class RootBatchRunner:
         signed = sign_state(self.state, self.checkpoint_secret)
         await asyncio.to_thread(atomic_json, self.checkpoint_path, signed)
         # A published checkpoint is independent of the execution container's disk.
-        await self.result_store.put_json(self.checkpoint_key, signed)
+        with measure("checkpoint_put"):
+            await self.result_store.put_json(self.checkpoint_key, signed)
 
     async def _load(self, resume: bool) -> None:
         if self.checkpoint_path.exists():
@@ -156,12 +160,13 @@ class RootBatchRunner:
             }
             source = self.manifest.source
             with tempfile.TemporaryDirectory(prefix="malscan-source-", dir=self.state_dir) as tmp:
-                path = await self.source_store.fetch(
-                    source.key,
-                    Path(tmp) / "input.bin",
-                    sha256=source.sha256,
-                    size=source.size,
-                )
+                with measure("source_fetch"):
+                    path = await self.source_store.fetch(
+                        source.key,
+                        Path(tmp) / "input.bin",
+                        sha256=source.sha256,
+                        size=source.size,
+                    )
                 key = f"artifacts/{self.manifest.root_job_id}/sha256/{source.sha256}"
                 await self.result_store.put_file(key, path, sha256=source.sha256, size=source.size)
             self.artifacts[self.manifest.root_job_id] = {
@@ -263,12 +268,16 @@ class RootBatchRunner:
         await self._save()
 
     def _stage_names(self) -> list[str]:
+        cold_import = "malscan_worker.pipeline" not in sys.modules
+        start = time.perf_counter_ns()
         from malscan_worker.pipeline import (
             FORMAT_ANALYSIS_STAGE,
             PARALLEL_STAGES,
             SEQUENTIAL_STAGES,
         )
 
+        if cold_import:
+            record_duration("pipeline_import", time.perf_counter_ns() - start)
         parallel = PARALLEL_STAGES if self.parallel_stages is None else self.parallel_stages
         sequential = SEQUENTIAL_STAGES if self.sequential_stages is None else self.sequential_stages
         formatter = self.format_stage or FORMAT_ANALYSIS_STAGE
@@ -415,6 +424,13 @@ class RootBatchRunner:
         artifact.pop("reason", None)
 
         async def checkpoint(results: list[StageResult]) -> None:
+            # On resume the executor replays saved groups in order. Publishing a
+            # shorter prefix would discard later work if recovery is interrupted.
+            if initial and results == initial[: len(results)]:
+                if len(results) < len(initial) or (
+                    artifact.get("report") and len(initial) == len(artifact["stage_results"])
+                ):
+                    return
             artifact["stage_results"] = [_stage_document(result) for result in results]
             artifact["report"] = build_analysis_result(
                 artifact_id,
@@ -427,7 +443,9 @@ class RootBatchRunner:
             await self._publish_report()
 
         try:
-            results = await execute_analysis_stages(
+            # The executor checkpoints the parallel group and each sequential
+            # step, including the last one. _analyze persists the outcome once.
+            await execute_analysis_stages(
                 ctx,
                 initial_results=initial,
                 on_checkpoint=checkpoint,
@@ -436,7 +454,6 @@ class RootBatchRunner:
                 format_stage=self.format_stage,
                 sequential_stages=self.sequential_stages,
             )
-            await checkpoint(results)
             artifact["status"] = "done"
         except (ArchivePasswordRequiredError, ArchiveWrongPasswordError) as exc:
             artifact["status"] = "password_required"
@@ -466,11 +483,6 @@ class RootBatchRunner:
         except BudgetExceeded as exc:
             artifact["status"] = "limited"
             artifact["reason"] = exc.reason
-        finally:
-            # Child bytes and every completed stage were persisted before cleanup.
-            shutil.rmtree(work, ignore_errors=True)
-            shutil.rmtree(Path("/tmp") / artifact_id, ignore_errors=True)
-            await self._save()
 
     def _report(self) -> dict[str, Any]:
         root = self.artifacts[self.manifest.root_job_id]
@@ -713,7 +725,8 @@ class RootBatchRunner:
     async def _publish_report(self) -> dict[str, Any]:
         self.state["report_revision"] += 1
         report = self._report()
-        await self.result_store.put_json(self.manifest.report_key, report)
+        with measure("report_put"):
+            await self.result_store.put_json(self.manifest.report_key, report)
         if self.on_report:
             await self.on_report(report)
         return report

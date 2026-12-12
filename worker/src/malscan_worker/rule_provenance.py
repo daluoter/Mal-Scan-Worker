@@ -14,6 +14,8 @@ from typing import Any
 
 import yara
 
+from malscan_worker.dispatch_metrics import measure
+
 MANIFEST_NAME = "manifest.json"
 SELECTION_NAME = "disabled-files.json"
 VERIFICATION_SCOPE = "local_file_hashes_and_native_rule_inventory"
@@ -170,7 +172,8 @@ def _verify_manifest(
                 }
             # Use the native parser rather than extracting rule names with a regex
             # that could mistake a comment/string for a rule declaration.
-            parsed = yara.compile(filepaths={rule_file.stem: str(rule_file)}, includes=False)
+            with measure("yara_compile"):
+                parsed = yara.compile(filepaths={rule_file.stem: str(rule_file)}, includes=False)
             if {rule.identifier for rule in parsed} != names:
                 return _unverified("rule_inventory_mismatch"), {}
         return (
@@ -220,10 +223,11 @@ def load_rule_bundle(directory: Path) -> RuleBundle:
         digest.update(b"\0")
         digest.update(contents[rule_file.name])
     # When exclusions apply, an include must not bring an excluded file back.
-    rules = yara.compile(
-        filepaths={rule_file.stem: str(rule_file) for rule_file in active_files},
-        includes=not disabled,
-    )
+    with measure("yara_compile"):
+        rules = yara.compile(
+            filepaths={rule_file.stem: str(rule_file) for rule_file in active_files},
+            includes=not disabled,
+        )
     # Native YARA accepts comment-only and import-only sources. Successful
     # compilation without an actual rule is unavailable coverage, not a clean scan.
     if not list(rules):

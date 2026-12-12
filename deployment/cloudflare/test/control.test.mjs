@@ -343,11 +343,14 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
       const body = Buffer.from('encrypted archive placeholder'), ticket = await r.ticket(body);
       assert.equal((await r.upload(ticket, body)).status, 201);
       const child = '00000000-0000-5000-8000-000000000001';
+      const profile = {schema_version: 1, operations: {checkpoint_put: {count: 3, total_us: 600}}};
       const before = await r.publish(ticket, 'password_required', [child], 1,
-        {schema_version: 1, worker_entered_at_ms: 100});
+        {schema_version: 1, worker_entered_at_ms: 100, profile});
       const required = await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`);
       assert.equal(required.status, 200);
-      assert.deepEqual((await required.json()).password_required_artifacts, [child]);
+      const challenge = await required.json();
+      assert.deepEqual(challenge.password_required_artifacts, [child]);
+      assert.deepEqual(challenge.timing.worker.profile, profile);
       const request = {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({password: 'hidden-local-password'})};
       const results = await Promise.all([r.owned(ticket, `/api/v1/jobs/${child}/password`, request), r.owned(ticket, `/api/v1/jobs/${child}/password`, request)]);
       assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
@@ -482,7 +485,9 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
       await r.upload(ticket, body);
       const partial = await r.publish(ticket, 'scanning', [], 2);
       await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`);
-      const failed = {...partial.payload, status: 'failed', report_key: null, report_sha256: null, error_code: 'must-not-expose-details'};
+      const profile = {schema_version: 1, worker_peak_rss_kib: 12700, operations: {}};
+      const failed = {...partial.payload, status: 'failed', report_key: null, report_sha256: null,
+        error_code: 'must-not-expose-details', timing: {schema_version: 1, profile}};
       await r.resultStore.put(partial.job.status_key, JSON.stringify(signed(failed)));
       const response = await r.owned(ticket, `/api/v1/reports/${ticket.job_id}`);
       assert.equal(response.status, 200);
@@ -490,6 +495,7 @@ test('real workerd, SQLite and R2 demo control contract', {timeout: 180000}, asy
       assert.equal(report.job_status, 'failed'); assert.equal(report.control_error_code, 'analysis_failed');
       assert.equal(report.execution_active, false); assert.equal(report.pending_descendants, 0);
       assert.equal(report.report_complete, false); assert.deepEqual(report.analysis, partial.report.analysis);
+      assert.deepEqual(report.timing.worker.profile, profile);
       assert.equal((await r.row(ticket.job_id)).accepted_report_key, partial.reportKey);
     });
     await suite.test('expired ownership is inaccessible, alarm removes only root-owned prefixes', async () => {
@@ -771,6 +777,44 @@ test('active phases follow verified milestones even when reads share a report re
     const done = await status();
     assert.equal(done.status, 'done');
     assert.ok(!Object.hasOwn(done, 'phase'));
+  } finally {await r.mf.dispose();}
+});
+
+test('only a current terminal dispatch can publish allowlisted profile counters', async () => {
+  const r = await runtime();
+  try {
+    const body = Buffer.from('profile counters'), ticket = await r.ticket(body);
+    await r.upload(ticket, body);
+    const status = async () => (await r.owned(ticket, `/api/v1/jobs/${ticket.job_id}`)).json();
+    const started = {schema_version: 1, worker_entered_at_ms: 100};
+    const profile = {schema_version: 1, startup_import_us: 180, worker_peak_rss_kib: 1000,
+      child_peak_rss_kib: 0, operations: {yara_compile: {count: 1, total_us: 0}, revision_put: {count: 3, total_us: 800}}};
+    await r.publish(ticket, 'scanning', [], 2, {...started, profile});
+    assert.deepEqual((await status()).timing.worker, started);
+    await r.publish(ticket, 'done', [], 1, {...started, profile});
+    assert.deepEqual((await status()).timing.worker, started);
+
+    const unfiltered = {...profile, diagnostic: 'private', operations: {...profile.operations,
+      revision_put: {...profile.operations.revision_put, object_key: 'private'},
+      unknown_action: {count: 1, total_us: 2}, checkpoint_put: {count: 0, total_us: 10},
+      status_put: {count: '1', total_us: 10}, report_put: {count: 1, total_us: -1},
+      artifact_put: {count: 2, total_us: 0.5}, clamav_cli: {count: 1, total_us: 2 ** 53}}};
+    await r.publish(ticket, 'done', [], 3, {schema_version: 1, profile: unfiltered});
+    assert.deepEqual((await status()).timing.worker, {...started, profile});
+    await r.restart();
+    const report = await (await r.owned(ticket, `/api/v1/reports/${ticket.job_id}`)).json();
+    assert.deepEqual(report.timing.worker, {...started, profile});
+    assert.ok(!Object.hasOwn(report.control_status, 'timing'));
+
+    for (const malformed of [{...profile, schema_version: 2}, {...profile, operations: null},
+      {schema_version: 1, worker_peak_rss_kib: -1, child_peak_rss_kib: true, operations: {}}]) {
+      const other = await r.ticket(body);
+      await r.upload(other, body);
+      await r.publish(other, 'done', [], 1, {...started, profile: malformed});
+      const completed = await (await r.owned(other, `/api/v1/jobs/${other.job_id}`)).json();
+      assert.equal(completed.status, 'done');
+      assert.deepEqual(completed.timing.worker, started);
+    }
   } finally {await r.mf.dispose();}
 });
 

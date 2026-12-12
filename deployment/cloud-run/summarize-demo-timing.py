@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarize UX-01 observations from private root report/status JSON, offline."""
+"""Summarize Demo timings from private root report/status JSON, offline."""
 
 from __future__ import annotations
 
@@ -7,6 +7,67 @@ import argparse
 import json
 from pathlib import Path
 from typing import Any
+
+OPERATIONS = (
+    "pipeline_import", "yara_compile", "clamav_cli", "clamav_startup", "clamav_version",
+    "source_fetch", "artifact_fetch", "artifact_put", "checkpoint_put", "report_put",
+    "revision_put", "status_put",
+)
+
+
+def nonnegative(value: Any) -> bool:
+    return type(value) is int and 0 <= value < 2**53
+
+
+def schema_v1(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    version = value.get("schema_version")
+    return type(version) is int and version == 1
+
+
+def worker_profile(profile: Any) -> dict | None:
+    """Keep only observed durations. Some operations overlap or contain others."""
+    if not schema_v1(profile):
+        return None
+    operations = profile.get("operations")
+    if not isinstance(operations, dict):
+        return None
+    result: dict[str, Any] = {}
+    for name in ("worker_peak_rss_kib", "child_peak_rss_kib"):
+        if nonnegative(profile.get(name)):
+            result[name] = profile[name]
+    if nonnegative(profile.get("startup_import_us")):
+        result["startup_import_ms"] = profile["startup_import_us"] / 1000
+    rows = {}
+    for name in OPERATIONS:
+        row = operations.get(name)
+        if not isinstance(row, dict) or not nonnegative(row.get("count")) or not row["count"]:
+            continue
+        if nonnegative(row.get("total_us")):
+            rows[name] = {"count": row["count"], "total_ms": row["total_us"] / 1000}
+    if rows:
+        result["operations"] = rows
+    return result or None
+
+
+def poll_timing(polls: Any, dispatch_id: str | None) -> dict | None:
+    if not dispatch_id or not isinstance(polls, dict) or polls.get("dispatch_id") != dispatch_id:
+        return None
+    count = polls.get("poll_count")
+    total = polls.get("total_round_trip_ms")
+    if not nonnegative(count) or not count or not nonnegative(total):
+        return None
+    terminal = polls.get("terminal_round_trip_ms")
+    gap = polls.get("terminal_poll_gap_ms")
+    if not nonnegative(terminal) or terminal > total:
+        terminal = None
+    return {
+        "poll_count": count,
+        "total_round_trip_ms": total,
+        "terminal_round_trip_ms": terminal,
+        "terminal_poll_gap_ms": gap if terminal is not None and count > 1 and nonnegative(gap) else None,
+    }
 
 
 def milliseconds(start: Any, end: Any) -> int | None:
@@ -62,10 +123,10 @@ def summarize(document: dict, inventory: dict) -> dict:
     ):
         raise ValueError("Expected a root Demo report or job status")
     timing = document.get("timing") or {}
-    if timing.get("schema_version") != 1:
+    if not schema_v1(timing):
         timing = {}
     worker = timing.get("worker") or {}
-    if worker.get("schema_version") != 1:
+    if not schema_v1(worker):
         worker = {}
     sequence = timing.get("dispatch_sequence")
     upload_start = timing.get("upload_started_at_ms")
@@ -84,7 +145,7 @@ def summarize(document: dict, inventory: dict) -> dict:
         round_trip = None
     # The original root upload is shared by password submissions. The time a
     # user spent away from the app does not belong to a resumed dispatch.
-    return {
+    sample = {
         "job_id": job_id,
         "status": document.get("job_status", document.get("status")),
         "report_complete": document.get("report_complete"),
@@ -114,6 +175,13 @@ def summarize(document: dict, inventory: dict) -> dict:
         "client_upload_round_trip_ms": round_trip,
         "cloud_run": provider_sample(inventory, job_id, timing.get("dispatch_id")),
     }
+    profile = worker_profile(worker.get("profile"))
+    if profile:
+        sample["worker_profile"] = profile
+    polls = poll_timing(document.get("client_poll_timing"), timing.get("dispatch_id"))
+    if polls:
+        sample["client_poll_timing"] = polls
+    return sample
 
 
 def load(path: Path) -> dict:

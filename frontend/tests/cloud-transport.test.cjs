@@ -16,6 +16,7 @@ const { jobStatusLabel } = require('../src/constants/status.ts')
 const ROOT = '11111111-1111-4111-8111-111111111111'
 const CHILD = '22222222-2222-5222-8222-222222222222'
 const OTHER = '33333333-3333-5333-8333-333333333333'
+const DISPATCH = '44444444-4444-4444-8444-444444444444'
 const CAP = 'a'.repeat(64)
 const TICKET = 'b'.repeat(64)
 const BASE = 'https://demo.invalid'
@@ -128,6 +129,85 @@ test('root JSON after refresh keeps the raw upload round trip and the matching r
     assert.equal(child.client_upload_timing, undefined)
     assert.equal(child.timing, undefined)
     assert.equal((await client.getJobStatus(CHILD)).timing, undefined)
+})
+
+test('root status polling survives reload, stops at confirmed completion and excludes child and report reads', async (t) => {
+    const saved = ownedStorage()
+    const timing = { schema_version: 1, dispatch_sequence: 1, dispatch_id: DISPATCH }
+    let wire = status({ timing, status: 'queued' })
+    let now = 100
+    let polls = 0
+    t.mock.method(performance, 'now', () => now)
+    t.mock.method(global, 'fetch', async (url) => {
+        if (url.includes('/reports/')) return json(report({ timing, control_status: wire }))
+        assert.equal(url, `${BASE}/api/v1/jobs/${ROOT}`)
+        now += ++polls * 10
+        return json(wire)
+    })
+    await new CloudTransport(BASE, saved).getJobStatus(ROOT)
+    const client = new CloudTransport(BASE, saved)
+    await client.getJobStatus(CHILD)
+    wire = status({ timing, status: 'failed', dispatch_uncertain: true })
+    await client.getJobStatus(ROOT)
+    const partial = await client.getReport(ROOT)
+    assert.deepEqual(partial.client_poll_timing, {
+        dispatch_id: DISPATCH, poll_count: 2, total_round_trip_ms: 40,
+        terminal_poll_gap_ms: null, terminal_round_trip_ms: null,
+    })
+    now += 3000
+    wire = status({ timing, status: 'done', password_required_artifacts: [] })
+    await client.getJobStatus(ROOT)
+    await client.getJobStatus(ROOT)
+    const refreshed = new CloudTransport(BASE, saved)
+    assert.deepEqual((await refreshed.getReport(ROOT)).client_poll_timing, {
+        dispatch_id: DISPATCH, poll_count: 3, total_round_trip_ms: 80,
+        terminal_poll_gap_ms: 3000, terminal_round_trip_ms: 40,
+    })
+    assert.equal((await refreshed.getReport(CHILD)).client_poll_timing, undefined)
+    assert.equal(polls, 5)
+})
+
+test('password resume isolates the new dispatch and omits metrics when the matching timing is absent', async (t) => {
+    const client = new CloudTransport(BASE, ownedStorage())
+    let timing = { schema_version: 1, dispatch_sequence: 1, dispatch_id: DISPATCH }
+    let wire = status({ timing })
+    t.mock.method(global, 'fetch', async (url) => url.includes('/reports/')
+        ? json(report({ timing, control_status: wire })) : json(wire))
+    await client.getJobStatus(ROOT)
+    const first = await client.getReport(ROOT)
+    assert.equal(first.client_poll_timing.poll_count, 1)
+    assert.ok(first.client_poll_timing.terminal_round_trip_ms >= 0)
+    assert.equal(first.client_poll_timing.terminal_poll_gap_ms, null)
+    timing = undefined
+    assert.equal((await client.getReport(ROOT)).client_poll_timing, undefined)
+    timing = { schema_version: 1, dispatch_sequence: 2, dispatch_id: '55555555-5555-4555-8555-555555555555' }
+    wire = status({ timing, status: 'scanning' })
+    assert.equal((await client.getReport(ROOT)).client_poll_timing, undefined)
+    await client.getJobStatus(ROOT)
+    const second = await client.getReport(ROOT)
+    assert.equal(second.client_poll_timing.poll_count, 1)
+    assert.equal(second.client_poll_timing.dispatch_id, timing.dispatch_id)
+    assert.equal(second.client_poll_timing.terminal_round_trip_ms, null)
+})
+
+test('unavailable or malformed polling storage never blocks the job or exports unchecked data', async (t) => {
+    const saved = ownedStorage()
+    const client = new CloudTransport(BASE, saved)
+    const timing = { schema_version: 1, dispatch_sequence: 1, dispatch_id: DISPATCH }
+    const key = `malscan:cloud:${BASE}:${ROOT}:poll-timing:${DISPATCH}`
+    const wire = status({ status: 'done', timing, password_required_artifacts: [] })
+    t.mock.method(global, 'fetch', async (url) => url.includes('/reports/')
+        ? json(report({ timing, control_status: wire })) : json(wire))
+    const write = saved.setItem
+    saved.setItem = (name, data) => {
+        if (name === key) throw new Error('storage full')
+        write(name, data)
+    }
+    assert.equal((await client.getJobStatus(ROOT)).status, 'done')
+    for (const invalid of ['broken', JSON.stringify({ poll_count: -1, secret: CAP })]) {
+        write(key, invalid)
+        assert.equal((await client.getReport(ROOT)).client_poll_timing, undefined)
+    }
 })
 
 test('a fresh transport reads the current root phase, and a projected child never inherits it', async (t) => {

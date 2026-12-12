@@ -1,9 +1,12 @@
 """Scanner failures and findings retain distinct report semantics."""
 
+import asyncio
+import sys
 import time
 from unittest.mock import AsyncMock
 
 import pytest
+from malscan_worker.dispatch_metrics import collect
 from malscan_worker.stages import clamav
 
 
@@ -65,6 +68,51 @@ async def test_cli_scan_interprets_exit_codes(
     else:
         assert result.error
     assert "--scan-archive=no" in command.call_args_list[0].args
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("emit_marker", [True, False])
+async def test_cli_startup_needs_the_target_marker_and_preserves_detection(
+    monkeypatch, stage_context, emit_marker
+):
+    # Exercise the actual asynchronous pipes with a scanner that can omit or
+    # repeat the verbose marker. The finding and version must survive either case.
+    launch = asyncio.create_subprocess_exec
+    scanner = """
+import sys
+if '--version' in sys.argv:
+    print('ClamAV 1.4.6/28208/date')
+else:
+    assert '--verbose' in sys.argv
+    print('Scanning another-file')
+    if sys.argv[1] == 'True':
+        print('Scanning', sys.argv[-1], flush=True)
+        print('Scanning', sys.argv[-1], flush=True)
+    print(sys.argv[-1] + ': Test-Signature FOUND')
+    sys.exit(1)
+"""
+
+    async def run_scanner(_binary, *args, **kwargs):
+        return await launch(sys.executable, "-c", scanner, str(emit_marker), *args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", run_scanner)
+    monkeypatch.setattr(clamav.settings, "clamav_max_database_age_seconds", None)
+    with collect() as operations:
+        result = await clamav._scan_cli(stage_context.file_path)
+    assert result == (True, "Test-Signature", "ClamAV 1.4.6/28208/date")
+    assert operations["clamav_cli"]["count"] == operations["clamav_version"]["count"] == 1
+    if emit_marker:
+        assert operations["clamav_startup"]["count"] == 1
+        assert 0 < operations["clamav_startup"]["total_us"] <= operations["clamav_cli"]["total_us"]
+    else:
+        assert "clamav_startup" not in operations
+
+
+@pytest.mark.asyncio
+async def test_verbose_cli_timeout_still_terminates_the_scanner(monkeypatch):
+    monkeypatch.setattr(clamav.settings, "stage_timeout_seconds", 0.1)
+    with pytest.raises(TimeoutError):
+        await clamav._command(sys.executable, "-c", "import time; time.sleep(60)", "--verbose", "x")
 
 
 @pytest.mark.asyncio

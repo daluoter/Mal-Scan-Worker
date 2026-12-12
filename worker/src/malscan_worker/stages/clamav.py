@@ -12,6 +12,7 @@ from typing import cast
 import pyclamd
 
 from malscan_worker.config import get_settings
+from malscan_worker.dispatch_metrics import collecting, measure, record_duration
 from malscan_worker.stages.base import Stage, StageContext, StageResult
 
 settings = get_settings()
@@ -58,8 +59,26 @@ def version_metadata(version: str | None) -> dict[str, str]:
     return result
 
 
+async def _scan_output(stream: asyncio.StreamReader, path: str, started_ns: int) -> bytes:
+    # clamscan --verbose flushes this line after loading the databases and
+    # compiling the engine, immediately before opening the file. This includes
+    # process startup. Never estimate it from total runtime if the marker is absent.
+    marker = b"Scanning " + os.fsencode(path)
+    observed = False
+    output = bytearray()
+    async for line in stream:
+        if line.startswith(b"Scanning "):
+            if not observed and line.rstrip(b"\r\n") == marker:
+                record_duration("clamav_startup", time.perf_counter_ns() - started_ns)
+                observed = True
+            continue
+        output.extend(line)
+    return bytes(output)
+
+
 async def _command(*arguments: str) -> tuple[int, str, str]:
     """Run a scanner command and terminate its process group on cancellation."""
+    started_ns = time.perf_counter_ns()
     process = await asyncio.create_subprocess_exec(
         *arguments,
         stdout=asyncio.subprocess.PIPE,
@@ -67,10 +86,16 @@ async def _command(*arguments: str) -> tuple[int, str, str]:
         start_new_session=os.name == "posix",
     )
     try:
-        stdout, stderr = await asyncio.wait_for(
-            process.communicate(),
-            timeout=settings.stage_timeout_seconds,
-        )
+        async with asyncio.timeout(settings.stage_timeout_seconds):
+            if "--verbose" in arguments:
+                assert process.stdout is not None and process.stderr is not None
+                _, stdout, stderr = await asyncio.gather(
+                    process.wait(),
+                    _scan_output(process.stdout, arguments[-1], started_ns),
+                    process.stderr.read(),
+                )
+            else:
+                stdout, stderr = await process.communicate()
         return (
             int(process.returncode or 0),
             stdout.decode(errors="replace"),
@@ -104,8 +129,11 @@ async def _scan_cli(path: Path) -> tuple[bool, str | None, str | None]:
     arguments = [settings.clamav_cli_path, "--stdout", "--no-summary", "--scan-archive=no"]
     if settings.clamav_database_path:
         arguments.append("--database=" + settings.clamav_database_path)
+    if collecting():
+        arguments.append("--verbose")
     arguments.append(str(path.resolve()))
-    code, stdout, stderr = await _command(*arguments)
+    with measure("clamav_cli"):
+        code, stdout, stderr = await _command(*arguments)
     if code not in {0, 1}:
         raise RuntimeError("ClamAV scanner failed: " + (stderr or stdout).strip()[:512])
     found = re.findall(r": (.+) FOUND\s*$", stdout, flags=re.MULTILINE)
@@ -114,7 +142,8 @@ async def _scan_cli(path: Path) -> tuple[bool, str | None, str | None]:
     version_arguments = [settings.clamav_cli_path, "--version"]
     if settings.clamav_database_path:
         version_arguments.append("--database=" + settings.clamav_database_path)
-    version_code, version, _ = await _command(*version_arguments)
+    with measure("clamav_version"):
+        version_code, version, _ = await _command(*version_arguments)
     return (
         code == 1,
         "; ".join(found) if found else None,

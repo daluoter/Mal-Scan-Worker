@@ -51,6 +51,13 @@ export interface JobStatus {
             first_stage_started_at_ms?: number
             final_report_started_at_ms?: number
             final_report_saved_at_ms?: number
+            profile?: {
+                schema_version: 1
+                startup_import_us?: number
+                worker_peak_rss_kib?: number
+                child_peak_rss_kib?: number
+                operations: Record<string, { count: number; total_us: number }>
+            }
         } | null
     }
 }
@@ -413,6 +420,13 @@ export interface Report {
         request_started_at_ms: number
         response_received_at_ms: number
         round_trip_ms: number
+    }
+    client_poll_timing?: {
+        dispatch_id: string
+        poll_count: number
+        total_round_trip_ms: number
+        terminal_poll_gap_ms: number | null
+        terminal_round_trip_ms: number | null
     }
     file: FileMetadata
     verdict: string

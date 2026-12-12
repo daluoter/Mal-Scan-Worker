@@ -7,6 +7,10 @@ type OwnershipStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 const TOKEN = /^[a-f0-9]{64}$/
 
+function nonnegativeInteger(value: unknown): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
 export class CloudTransport {
     private reports = new Map<string, Report>()
     private passwordSnapshots = new Map<string, string>()
@@ -19,12 +23,53 @@ export class CloudTransport {
             const raw = this.storage.getItem(this.key(`${rootId}:upload-timing`))
             if (!raw) return undefined
             const { request_started_at_ms, response_received_at_ms, round_trip_ms } = JSON.parse(raw)
-            if ([request_started_at_ms, response_received_at_ms, round_trip_ms].every(
-                (value) => Number.isSafeInteger(value) && value >= 0) && response_received_at_ms >= request_started_at_ms) {
+            if ([request_started_at_ms, response_received_at_ms, round_trip_ms].every(nonnegativeInteger)
+                && response_received_at_ms >= request_started_at_ms) {
                 return { request_started_at_ms, response_received_at_ms, round_trip_ms }
             }
         } catch { /* A missing observation should never block reading a report. */ }
         return undefined
+    }
+
+    private pollHistory(rootId: string, timing: JobStatus['timing']) {
+        const dispatch = timing?.dispatch_id
+        if (timing?.schema_version !== 1 || typeof dispatch !== 'string' || !UUID.test(dispatch)) return undefined
+        // Separate keys also isolate late responses from a previous password dispatch.
+        const key = this.key(`${rootId}:poll-timing:${dispatch}`)
+        try {
+            const raw = this.storage.getItem(key)
+            if (!raw) return { key }
+            const {
+                last_received_at_ms, poll_count, total_round_trip_ms, terminal_poll_gap_ms, terminal_round_trip_ms,
+            } = JSON.parse(raw)
+            if (![last_received_at_ms, poll_count, total_round_trip_ms].every(nonnegativeInteger) || poll_count === 0) return { key }
+            if (terminal_round_trip_ms !== null && (!nonnegativeInteger(terminal_round_trip_ms)
+                || terminal_round_trip_ms > total_round_trip_ms)) return { key }
+            if (terminal_poll_gap_ms !== null && (!nonnegativeInteger(terminal_poll_gap_ms)
+                || terminal_round_trip_ms === null || poll_count < 2)) return { key }
+            const summary = { dispatch_id: dispatch, poll_count, total_round_trip_ms, terminal_poll_gap_ms, terminal_round_trip_ms }
+            return { key, last_received_at_ms, summary }
+        } catch { return { key } }
+    }
+
+    private recordPoll(root: JobStatus, started: number, received: number) {
+        const history = this.pollHistory(root.job_id, root.timing)
+        // Stop at the first confirmed terminal poll, even if the job page is revisited.
+        if (!history || history.summary?.terminal_round_trip_ms != null) return
+        const terminal = !root.dispatch_uncertain && ['done', 'password_required', 'failed'].includes(root.status)
+        const elapsed = Math.round(received - started)
+        // Only compare browser clocks. A page reload changes performance.timeOrigin.
+        const startMs = Math.round(performance.timeOrigin + started)
+        const previous = history.last_received_at_ms
+        try {
+            this.storage.setItem(history.key, JSON.stringify({
+                last_received_at_ms: Math.round(performance.timeOrigin + received),
+                poll_count: (history.summary?.poll_count ?? 0) + 1,
+                total_round_trip_ms: (history.summary?.total_round_trip_ms ?? 0) + elapsed,
+                terminal_poll_gap_ms: terminal && previous !== undefined && previous <= startMs ? startMs - previous : null,
+                terminal_round_trip_ms: terminal ? elapsed : null,
+            }))
+        } catch { /* A full session store must not prevent a status update. */ }
     }
 
     private ownership(jobId: string): Ownership {
@@ -113,8 +158,12 @@ export class CloudTransport {
             [...(root.password_required_artifacts ?? [])].sort()])
     }
 
-    private async rootStatus(ownership: Ownership): Promise<JobStatus> {
+    private async rootStatus(ownership: Ownership, trackPoll = false): Promise<JobStatus> {
+        const started = performance.now()
         const root = await this.request<JobStatus>(`/api/v1/jobs/${ownership.rootId}`, { headers: this.headers(ownership) })
+        if (trackPoll && root.job_id === ownership.rootId && !root.parent_job_id) {
+            this.recordPoll(root, started, performance.now())
+        }
         this.register(ownership, root.password_required_artifacts ?? [])
         return root
     }
@@ -149,7 +198,11 @@ export class CloudTransport {
         report.total_password_submissions = root.total_password_submissions
         report.legacy_password_submissions = root.legacy_password_submissions
         report.report_complete = root.status === 'done' && report.report_complete === true
-        if (jobId === ownership.rootId) return { ...report, client_upload_timing: this.clientUploadTiming(ownership.rootId) }
+        if (jobId === ownership.rootId) return {
+            ...report,
+            client_upload_timing: this.clientUploadTiming(ownership.rootId),
+            client_poll_timing: this.pollHistory(ownership.rootId, report.timing)?.summary,
+        }
         const artifact = report.artifacts?.find((item) => item.artifact_id === jobId)
         if (!artifact?.report) {
             const error = new Error('此子檔尚未建立可閱讀的報告；已保留根工作報告。') as Error & { status?: number }
@@ -182,7 +235,7 @@ export class CloudTransport {
 
     async getJobStatus(jobId: string): Promise<JobStatus> {
         const ownership = this.ownership(jobId)
-        let root = await this.rootStatus(ownership)
+        let root = await this.rootStatus(ownership, jobId === ownership.rootId)
         let previous = this.reports.get(ownership.rootId)
         let unavailable = false
         if (root.report_available && (

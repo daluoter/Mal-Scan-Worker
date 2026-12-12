@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 import yara
+from malscan_worker.dispatch_metrics import collect
 from malscan_worker.rule_provenance import RuleBundleError, load_rule_bundle, main
 from malscan_worker.runtime.engine_controls import EICAR
 from malscan_worker.stages import yara_scan
@@ -40,6 +41,18 @@ def stage(monkeypatch):
         return yara_scan.YaraStage()
 
     return create
+
+
+def test_compile_metrics_include_native_inventory_checks_only_on_first_load(stage):
+    with collect() as operations:
+        stage(BUNDLED_RULES)
+        yara_scan.YaraStage()
+    # One combined ruleset plus a native verification pass per enabled file.
+    assert operations["yara_compile"]["count"] == 1 + len(list(BUNDLED_RULES.glob("*.yar*")))
+    assert operations["yara_compile"]["total_us"] > 0
+    with collect() as next_dispatch:
+        yara_scan.YaraStage()
+    assert "yara_compile" not in next_dispatch
 
 
 def context(path):
