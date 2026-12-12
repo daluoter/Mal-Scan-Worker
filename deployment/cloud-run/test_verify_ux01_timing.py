@@ -117,11 +117,14 @@ class VerifyUx01Tests(unittest.TestCase):
     def verify(self, **release):
         return tool.verify(self.reports, self.inventory, self.migration, self.image, **release)
 
-    def prepare_ux03(self):
+    def pin_release(self, pin):
         plan = self.migration["plan"]
-        plan["source"]["source_commit"] = tool.UX03_PIN.read_text().strip()
+        plan["source"]["source_commit"] = pin.read_text().strip()
         canonical = json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()
         self.migration["sha256"] = hashlib.sha256(canonical).hexdigest()
+
+    def prepare_ux03(self):
+        self.pin_release(tool.UX03_PIN)
         for report in self.reports:
             report.update(
                 score=0,
@@ -155,10 +158,7 @@ class VerifyUx01Tests(unittest.TestCase):
 
     def prepare_ux04(self):
         self.prepare_ux03()
-        plan = self.migration["plan"]
-        plan["source"]["source_commit"] = tool.UX04_PIN.read_text().strip()
-        canonical = json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()
-        self.migration["sha256"] = hashlib.sha256(canonical).hexdigest()
+        self.pin_release(tool.UX04_PIN)
         for report, run in zip(self.reports, self.runs, strict=True):
             run["containers"][0]["limits"] = {"cpu": "2", "memory": "4Gi"}
             report["report_revision"] = 2
@@ -178,6 +178,93 @@ class VerifyUx01Tests(unittest.TestCase):
                 ("report_put", 2), ("revision_put", 2), ("checkpoint_put", 8), ("status_put", 5)
             ):
                 operations[name]["count"] = count
+
+    def prepare_ux04d(self):
+        self.prepare_ux04()
+        self.pin_release(tool.UX04D_PIN)
+        for report in self.reports:
+            report["results"]["av_result"]["database_version"] = tool.UX04C_DATABASE
+            report["analysis"]["static"]["stage_coverage"][1]["rules_version"] = tool.UX04C_RULES
+
+    def test_ux04d_baselines_match_published_ux04c_measurements(self):
+        root = Path(__file__).resolve().parents[2]
+        path = root / "docs/milestones/2026-12-13-ux04-cloud-acceptance.json"
+        history = json.loads(path.read_text())
+        self.assertEqual(history["application_commit"], tool.UX04_PIN.read_text().strip())
+        self.assertEqual(history["both_reports"]["clamav_database_version"], tool.UX04C_DATABASE)
+        self.assertEqual(history["both_reports"]["yara_rules_sha256"], tool.UX04C_RULES)
+        for row, duration in zip(history["samples"], tool.UX04C_BROWSER_MS, strict=True):
+            self.assertEqual(row["click_to_report_ready_ms"], duration)
+            deltas = tool.compare_startup(row)["startup_change_vs_ux04c_ms"]
+            self.assertEqual(set(deltas.values()), {0})
+
+    def test_ux04d_paired_startup_and_browser_deltas_independent_of_target(self):
+        self.prepare_ux04d()
+        self.assertTrue(self.verify(ux04d=True)["target_met"])
+        self.reports[1]["client_result_timing"]["click_to_report_ready_ms"] = 89165
+        profile = self.reports[1]["timing"]["worker"]["profile"]
+        profile.update(startup_import_us=4537705, secret="private")
+        profile["operations"]["pipeline_import"]["total_us"] = 1249035
+        result = self.verify(ux04d=True)
+        self.assertTrue(result["ux04d_verified"])
+        self.assertNotIn("ux04_verified", result)
+        self.assertTrue(result["clamav_database_matches_ux04c"])
+        self.assertTrue(result["yara_rules_match_ux04c"])
+        self.assertNotIn("comparison_warning", result)
+        self.assertFalse(result["target_met"])
+        first, second = result["samples"]
+        self.assertEqual(first["change_vs_ux04c_ms"], -79211)
+        self.assertEqual(second["change_vs_ux04c_ms"], 1)
+        self.assertEqual(first["inferred_worker_puts_including_terminal"], 19)
+        first_changes = first["startup_change_vs_ux04c_ms"]
+        self.assertEqual(first_changes["cloud_created_to_started"], -93235.666)
+        self.assertEqual(second["startup_import_ms"], 4537.705)
+        self.assertEqual(second["pipeline_import_ms"], 1249.035)
+        changes = second["startup_change_vs_ux04c_ms"]
+        self.assertEqual(changes["startup_import"], 1)
+        self.assertEqual(changes["pipeline_import"], -2)
+        self.assertEqual(changes["cloud_resources_to_started"], -45523.695)
+        for value in (self.reports[0]["job_id"], self.image, "private", "ux03"):
+            self.assertNotIn(value, json.dumps(result))
+
+    def test_ux04d_rejects_mixed_signatures_but_labels_consistent_updates(self):
+        self.prepare_ux04d()
+        self.reports[0]["results"]["av_result"]["database_version"] = "28210"
+        with self.assertRaisesRegex(tool.Incomplete, "版本不同"):
+            self.verify(ux04d=True)
+        self.reports[1]["results"]["av_result"]["database_version"] = "28210"
+        result = self.verify(ux04d=True)
+        self.assertTrue(result["ux04d_verified"])
+        self.assertFalse(result["clamav_database_matches_ux04c"])
+        self.assertTrue(result["yara_rules_match_ux04c"])
+        self.assertIn("UX-04C", result["comparison_warning"])
+        for report in self.reports:
+            report["analysis"]["static"]["stage_coverage"][1]["rules_version"] = "a" * 64
+        self.assertFalse(self.verify(ux04d=True)["yara_rules_match_ux04c"])
+
+    def test_ux04d_requires_own_release_and_full_ux04_checks(self):
+        self.prepare_ux04()
+        with self.assertRaisesRegex(tool.Incomplete, "UX-04D"):
+            self.verify(ux04d=True)
+        self.prepare_ux04d()
+        with self.assertRaisesRegex(tool.Incomplete, "一次只能"):
+            self.verify(ux04d=True, ux04=True)
+        report = self.reports[0]
+        profile = report["timing"]["worker"]["profile"]
+        ops = profile["operations"]
+        for target, key, value, message in (
+            (report["file"], "size", 12, "13-byte"),
+            (report, "stages", report["stages"][:-1], "九個"),
+            (ops["checkpoint_put"], "count", 7, "checkpoint_put"),
+            (profile, "startup_import_us", None, "Python"),
+            (ops, "pipeline_import", None, "pipeline_import"),
+            (self.runs[0]["containers"][0]["limits"], "memory", "8Gi", "配額"),
+            (self.runs[1], "elapsed_created_to_started_seconds", None, "平台"),
+            (self.runs[1], "elapsed_resources_available_to_started_seconds", 1e308, "有效範圍"),
+        ):
+            with self.subTest(key=key), patch.dict(target, {key: value}):
+                with self.assertRaisesRegex(tool.Incomplete, message):
+                    self.verify(ux04d=True)
 
     def test_ux04_valid_measurements_are_separate_from_both_meeting_target(self):
         self.prepare_ux04()
@@ -223,13 +310,16 @@ class VerifyUx01Tests(unittest.TestCase):
                     self.verify(ux04=True)
 
     def test_ux04_cli_rejects_incomplete_inputs_without_leaking_paths(self):
-        argv = "verify --ux04 --migration m --image-file i --inventory e a b".split()
-        output = io.StringIO()
-        with patch.object(sys, "argv", argv), redirect_stdout(output):
-            with patch.object(tool.timing, "load", side_effect=OSError("private")):
-                self.assertEqual(tool.main(), 1)
-        self.assertEqual(set(json.loads(output.getvalue())), {"ux04_verified", "reason"})
-        self.assertNotIn("private", output.getvalue())
+        for release in ("ux04", "ux04d"):
+            argv = f"verify --{release} --migration m --image-file i --inventory e a b".split()
+            output = io.StringIO()
+            failure = patch.object(tool.timing, "load", side_effect=OSError("private"))
+            with self.subTest(release=release), patch.object(sys, "argv", argv):
+                with failure, redirect_stdout(output):
+                    self.assertEqual(tool.main(), 1)
+                keys = set(json.loads(output.getvalue()))
+                self.assertEqual(keys, {f"{release}_verified", "reason"})
+                self.assertNotIn("private", output.getvalue())
 
     def test_ux03_is_opt_in_and_returns_only_allowlisted_metrics(self):
         old_migration = copy.deepcopy(self.migration)

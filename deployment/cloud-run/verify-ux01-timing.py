@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check two UX-01, UX-03 or UX-04 Pages downloads against read-only Cloud Run evidence."""
+"""Check two UX-01, UX-03, UX-04 or UX-04D Pages downloads against read-only Cloud Run evidence."""
 
 import argparse
 import hashlib
@@ -20,8 +20,22 @@ SPEC.loader.exec_module(timing)
 COMMIT = "354ae07551ec641fd4f96d95055fd6739cd50bfa"
 UX03_PIN = Path(__file__).resolve().parents[1] / "acceptance" / "ux03-commit.txt"
 UX04_PIN = UX03_PIN.with_name("ux04-commit.txt")
+UX04D_PIN = UX03_PIN.with_name("ux04d-commit.txt")
 # Historical browser observations in docs/milestones/2026-12-12-ux03-cloud-acceptance.json.
 UX03_BROWSER_MS = (95086, 87519)
+# UX-04C first and next runs from docs/milestones/2026-12-13-ux04-cloud-acceptance.json.
+UX04C_DATABASE = "28209"
+UX04C_RULES = "52cc7df2f9732941bce0f079bb70b36f01f04008b0a458398ef3ee58679a7dcc"
+UX04C_BROWSER_MS = (139211, 89164)
+UX04C_STARTUP_MS = {
+    "cloud_created_to_started": (96235.666, 48510.339),
+    "cloud_resources_to_started": (88758.204, 47523.695),
+    "dispatch_accepted_to_worker_entry": (101524, 53246),
+    "worker_entry_to_first_stage": (5628, 5742),
+    "startup_import": (4992.560, 4536.705),
+    "pipeline_import": (1189.780, 1251.035),
+    "clamav_startup": (11750.970, 8249.570),
+}
 TARGET_MS = 60000
 FIXTURE = b"Hello world!\n"
 IMAGE = (
@@ -46,13 +60,23 @@ def uuid4(value):
         return False
 
 
-def check_release(migration, image, *, ux03=False, ux04=False):
-    require(not (ux03 and ux04), "一次只能核對一個版本。")
-    release = "UX-04" if ux04 else "UX-03" if ux03 else "UX-01"
+def release_spec(ux03, ux04, ux04d):
+    require(sum((ux03, ux04, ux04d)) <= 1, "一次只能核對一個版本。")
+    if ux04d:
+        return "UX-04D", UX04D_PIN, "ux04d_verified"
+    if ux04:
+        return "UX-04", UX04_PIN, "ux04_verified"
+    if ux03:
+        return "UX-03", UX03_PIN, "ux03_verified"
+    return "UX-01", None, "ux01_verified"
+
+
+def check_release(migration, image, *, ux03=False, ux04=False, ux04d=False):
+    release, pin, _ = release_spec(ux03, ux04, ux04d)
     commit = COMMIT
-    if ux03 or ux04:
+    if pin is not None:
         try:
-            commit = (UX04_PIN if ux04 else UX03_PIN).read_text().strip()
+            commit = pin.read_text().strip()
         except OSError as error:
             raise Incomplete(f"找不到 {release} 固定版本檔。請使用本次的部署工具。") from error
         require(re.fullmatch("[0-9a-f]{40}", commit), f"請核對 {release} 的固定版本檔。")
@@ -204,7 +228,7 @@ def check_bottlenecks(report, sample, label):
     return database, rules
 
 
-def check_latency(report, sample, inventory, label, baseline):
+def check_latency(report, sample, inventory, label, baseline, *, reference="ux03"):
     """Validate only the fixed UX-04 text fixture, not arbitrary file types."""
     browser = report.get("client_result_timing") or {}
     elapsed = browser.get("click_to_report_ready_ms")
@@ -236,21 +260,49 @@ def check_latency(report, sample, inventory, label, baseline):
     runs = inventory["observations"]["runner_executions"]["data"]["executions"]
     (run,) = [r for r in runs if r["name"] == sample["cloud_run"]["name"]]
     limits = run["containers"][0].get("limits") or {}
+    prior_release = "UX-04C" if reference == "ux04c" else "UX-03"
     require(
         limits.get("cpu") in ("2", "2000m") and limits.get("memory") in ("4Gi", "4096Mi"),
-        f"{label}的 Cloud Run 配額須與 UX-03 相同（2 vCPU、4 GiB）。",
+        f"{label}的 Cloud Run 配額須與 {prior_release} 相同（2 vCPU、4 GiB）。",
     )
     return {
         "click_to_report_ready_ms": elapsed,
-        "ux03_historical_click_to_report_ready_ms": baseline,
-        "change_vs_ux03_ms": elapsed - baseline,
+        f"{reference}_historical_click_to_report_ready_ms": baseline,
+        f"change_vs_{reference}_ms": elapsed - baseline,
         "target_met": elapsed <= TARGET_MS,
         "inferred_worker_puts_including_terminal": puts,
     }
 
 
-def verify(reports, inventory, migration, image, *, ux03=False, ux04=False):
-    commit = check_release(migration, image, ux03=ux03, ux04=ux04)
+def compare_startup(row):
+    """Measure overlapping intervals separately, keeping first and next runs paired."""
+    profile = row["worker_profile"]
+    operations = profile["operations"]
+    intervals = row["intervals_ms"]
+    current = {
+        "cloud_created_to_started": row["cloud_created_to_started_s"] * 1000,
+        "cloud_resources_to_started": row["cloud_resources_to_started_s"] * 1000,
+        "dispatch_accepted_to_worker_entry": intervals["dispatch_accepted_to_worker_entry"],
+        "worker_entry_to_first_stage": intervals["worker_entry_to_first_stage"],
+        "startup_import": profile["startup_import_ms"],
+        "pipeline_import": operations["pipeline_import"]["total_ms"],
+        "clamav_startup": operations["clamav_startup"]["total_ms"],
+    }
+    # Converting a finite seconds value to milliseconds can overflow.
+    require(max(current.values()) <= sys.float_info.max, "啟動時間超出有效範圍。")
+    index = row["order"] - 1
+    return {
+        "startup_import_ms": current["startup_import"],
+        "pipeline_import_ms": current["pipeline_import"],
+        "startup_change_vs_ux04c_ms": {
+            name: round(value - UX04C_STARTUP_MS[name][index], 3)
+            for name, value in current.items()
+        },
+    }
+
+
+def verify(reports, inventory, migration, image, *, ux03=False, ux04=False, ux04d=False):
+    commit = check_release(migration, image, ux03=ux03, ux04=ux04, ux04d=ux04d)
     require(
         inventory.get("scope") == "read_only_cloud_demo_inventory"
         and inventory.get("project_id") == "malscan-v2-poc"
@@ -272,8 +324,9 @@ def verify(reports, inventory, migration, image, *, ux03=False, ux04=False):
         reports[0]["timing"]["status_committed_at_ms"], reports[1]["timing"]["upload_started_at_ms"]
     )
     require(gap is not None, "請先放第一筆完成的報告，再放完成後才上傳的第二筆。")
+    _, _, verified = release_spec(ux03, ux04, ux04d)
     result = {
-        "ux04_verified" if ux04 else "ux03_verified" if ux03 else "ux01_verified": True,
+        verified: True,
         "application_commit": commit[:7],
         "first_observed_done_to_next_server_upload_ms": gap,
         "samples": [
@@ -292,13 +345,20 @@ def verify(reports, inventory, migration, image, *, ux03=False, ux04=False):
             for i, row in enumerate(samples, 1)
         ],
     }
-    if ux03 or ux04:
+    if ux03 or ux04 or ux04d:
         versions = [
             check_bottlenecks(report, sample, label)
             for report, sample, label in zip(reports, samples, labels, strict=True)
         ]
         require(versions[0] == versions[1], "兩筆的 ClamAV 病毒庫或 YARA 規則版本不同。")
         result["clamav_database_version"], result["yara_rules_sha256"] = versions[0]
+        if ux04d:
+            result["clamav_database_matches_ux04c"] = versions[0][0] == UX04C_DATABASE
+            result["yara_rules_match_ux04c"] = versions[0][1] == UX04C_RULES
+            if versions[0] != (UX04C_DATABASE, UX04C_RULES):
+                result["comparison_warning"] = (
+                    "病毒庫或規則與 UX-04C 不同，耗時差異僅供跨版本參考。"
+                )
         for output, sample in zip(result["samples"], samples, strict=True):
             output.update(
                 worker_profile=sample["worker_profile"],
@@ -307,11 +367,16 @@ def verify(reports, inventory, migration, image, *, ux03=False, ux04=False):
                     "elapsed_created_to_completion_seconds"
                 ],
             )
-    if ux04:
+    if ux04 or ux04d:
+        reference, durations = ("ux04c", UX04C_BROWSER_MS) if ux04d else ("ux03", UX03_BROWSER_MS)
         for output, report, sample, label, baseline in zip(
-            result["samples"], reports, samples, labels, UX03_BROWSER_MS, strict=True
+            result["samples"], reports, samples, labels, durations, strict=True
         ):
-            output.update(check_latency(report, sample, inventory, label, baseline))
+            output.update(
+                check_latency(report, sample, inventory, label, baseline, reference=reference)
+            )
+            if ux04d:
+                output.update(compare_startup(output))
         result["target_ms"] = TARGET_MS
         result["target_met"] = all(row["target_met"] for row in result["samples"])
     return result
@@ -322,6 +387,7 @@ def main():
     release = parser.add_mutually_exclusive_group()
     release.add_argument("--ux03", action="store_true", help="Require the UX-03 release and metrics")
     release.add_argument("--ux04", action="store_true", help="Check UX-04 writes and browser latency")
+    release.add_argument("--ux04d", action="store_true", help="Compare UX-04D startup with UX-04C")
     parser.add_argument("--migration", type=Path, required=True)
     parser.add_argument(
         "--image-file", type=Path, required=True, help="Immutable READY image saved by this rollout"
@@ -335,7 +401,7 @@ def main():
         help="Pages root reports in upload order (first, next)",
     )
     args = parser.parse_args()
-    verified = "ux04_verified" if args.ux04 else "ux03_verified" if args.ux03 else "ux01_verified"
+    _, _, verified = release_spec(args.ux03, args.ux04, args.ux04d)
     try:
         result = verify(
             [timing.load(path) for path in args.reports],
@@ -344,6 +410,7 @@ def main():
             args.image_file.read_text().strip(),
             ux03=args.ux03,
             ux04=args.ux04,
+            ux04d=args.ux04d,
         )
     except Incomplete as error:
         result = {verified: False, "reason": str(error)}
