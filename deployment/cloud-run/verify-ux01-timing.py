@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check two UX-01 or UX-03 Pages downloads against read-only Cloud Run evidence."""
+"""Check two UX-01, UX-03 or UX-04 Pages downloads against read-only Cloud Run evidence."""
 
 import argparse
 import hashlib
@@ -19,6 +19,10 @@ SPEC.loader.exec_module(timing)
 
 COMMIT = "354ae07551ec641fd4f96d95055fd6739cd50bfa"
 UX03_PIN = Path(__file__).resolve().parents[1] / "acceptance" / "ux03-commit.txt"
+UX04_PIN = UX03_PIN.with_name("ux04-commit.txt")
+# Historical browser observations in docs/milestones/2026-12-12-ux03-cloud-acceptance.json.
+UX03_BROWSER_MS = (95086, 87519)
+TARGET_MS = 60000
 FIXTURE = b"Hello world!\n"
 IMAGE = (
     r"us-central1-docker\.pkg\.dev/malscan-v2-poc/malscan-v2-poc/full-worker@sha256:[0-9a-f]{64}"
@@ -42,15 +46,16 @@ def uuid4(value):
         return False
 
 
-def check_release(migration, image, *, ux03=False):
+def check_release(migration, image, *, ux03=False, ux04=False):
+    require(not (ux03 and ux04), "一次只能核對一個版本。")
+    release = "UX-04" if ux04 else "UX-03" if ux03 else "UX-01"
     commit = COMMIT
-    if ux03:
+    if ux03 or ux04:
         try:
-            commit = UX03_PIN.read_text().strip()
+            commit = (UX04_PIN if ux04 else UX03_PIN).read_text().strip()
         except OSError as error:
-            raise Incomplete("找不到 UX-03 固定版本檔。請使用本次的部署工具。") from error
-        require(re.fullmatch("[0-9a-f]{40}", commit), "請核對 UX-03 的固定版本檔。")
-    release = "UX-03" if ux03 else "UX-01"
+            raise Incomplete(f"找不到 {release} 固定版本檔。請使用本次的部署工具。") from error
+        require(re.fullmatch("[0-9a-f]{40}", commit), f"請核對 {release} 的固定版本檔。")
     plan = migration["plan"]
     canonical = json.dumps(plan, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     require(
@@ -199,8 +204,53 @@ def check_bottlenecks(report, sample, label):
     return database, rules
 
 
-def verify(reports, inventory, migration, image, *, ux03=False):
-    commit = check_release(migration, image, ux03=ux03)
+def check_latency(report, sample, inventory, label, baseline):
+    """Validate only the fixed UX-04 text fixture, not arbitrary file types."""
+    browser = report.get("client_result_timing") or {}
+    elapsed = browser.get("click_to_report_ready_ms")
+    require(
+        browser.get("dispatch_id") == sample["dispatch_id"]
+        and timing.nonnegative(elapsed)
+        and elapsed > 0
+        and elapsed >= sample["client_upload_round_trip_ms"]
+        and elapsed >= sample["post_upload_to_terminal_status_ms"],
+        f"{label}缺少一致的點擊至報告就緒時間。請留在進度頁等自動跳轉，全程不要重新整理。",
+    )
+    stages = [(row["stage_name"], row["status"]) for row in report["stages"]]
+    require(
+        stages == [
+            ("file-type", "ok"), ("clamav", "ok"), ("yara", "ok"),
+            ("ioc-extract", "ok"), ("deobfuscation", "ok"),
+            ("format-analysis", "skipped"), ("archive-extract", "skipped"),
+            ("document-analysis", "skipped"), ("sandbox", "skipped"),
+        ],
+        f"{label}的九個分析階段與固定文字檔預期結果不符。",
+    )
+    operations = sample["worker_profile"]["operations"]
+    expected = {"artifact_put": 1, "checkpoint_put": 8, "report_put": 2,
+                "revision_put": 2, "status_put": 5}
+    for name, count in expected.items():
+        require(operations[name]["count"] == count, f"{label}的 {name} 應有 {count} 次。")
+    # The signed terminal status carries the profile, so its own PUT is outside it.
+    puts = sum(operations[name]["count"] for name in expected) + 1
+    runs = inventory["observations"]["runner_executions"]["data"]["executions"]
+    (run,) = [r for r in runs if r["name"] == sample["cloud_run"]["name"]]
+    limits = run["containers"][0].get("limits") or {}
+    require(
+        limits.get("cpu") in ("2", "2000m") and limits.get("memory") in ("4Gi", "4096Mi"),
+        f"{label}的 Cloud Run 配額須與 UX-03 相同（2 vCPU、4 GiB）。",
+    )
+    return {
+        "click_to_report_ready_ms": elapsed,
+        "ux03_historical_click_to_report_ready_ms": baseline,
+        "change_vs_ux03_ms": elapsed - baseline,
+        "target_met": elapsed <= TARGET_MS,
+        "inferred_worker_puts_including_terminal": puts,
+    }
+
+
+def verify(reports, inventory, migration, image, *, ux03=False, ux04=False):
+    commit = check_release(migration, image, ux03=ux03, ux04=ux04)
     require(
         inventory.get("scope") == "read_only_cloud_demo_inventory"
         and inventory.get("project_id") == "malscan-v2-poc"
@@ -223,7 +273,7 @@ def verify(reports, inventory, migration, image, *, ux03=False):
     )
     require(gap is not None, "請先放第一筆完成的報告，再放完成後才上傳的第二筆。")
     result = {
-        "ux03_verified" if ux03 else "ux01_verified": True,
+        "ux04_verified" if ux04 else "ux03_verified" if ux03 else "ux01_verified": True,
         "application_commit": commit[:7],
         "first_observed_done_to_next_server_upload_ms": gap,
         "samples": [
@@ -242,7 +292,7 @@ def verify(reports, inventory, migration, image, *, ux03=False):
             for i, row in enumerate(samples, 1)
         ],
     }
-    if ux03:
+    if ux03 or ux04:
         versions = [
             check_bottlenecks(report, sample, label)
             for report, sample, label in zip(reports, samples, labels, strict=True)
@@ -257,12 +307,21 @@ def verify(reports, inventory, migration, image, *, ux03=False):
                     "elapsed_created_to_completion_seconds"
                 ],
             )
+    if ux04:
+        for output, report, sample, label, baseline in zip(
+            result["samples"], reports, samples, labels, UX03_BROWSER_MS, strict=True
+        ):
+            output.update(check_latency(report, sample, inventory, label, baseline))
+        result["target_ms"] = TARGET_MS
+        result["target_met"] = all(row["target_met"] for row in result["samples"])
     return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ux03", action="store_true", help="Require the UX-03 release and metrics")
+    release = parser.add_mutually_exclusive_group()
+    release.add_argument("--ux03", action="store_true", help="Require the UX-03 release and metrics")
+    release.add_argument("--ux04", action="store_true", help="Check UX-04 writes and browser latency")
     parser.add_argument("--migration", type=Path, required=True)
     parser.add_argument(
         "--image-file", type=Path, required=True, help="Immutable READY image saved by this rollout"
@@ -276,7 +335,7 @@ def main():
         help="Pages root reports in upload order (first, next)",
     )
     args = parser.parse_args()
-    verified = "ux03_verified" if args.ux03 else "ux01_verified"
+    verified = "ux04_verified" if args.ux04 else "ux03_verified" if args.ux03 else "ux01_verified"
     try:
         result = verify(
             [timing.load(path) for path in args.reports],
@@ -284,6 +343,7 @@ def main():
             timing.load(args.migration),
             args.image_file.read_text().strip(),
             ux03=args.ux03,
+            ux04=args.ux04,
         )
     except Incomplete as error:
         result = {verified: False, "reason": str(error)}

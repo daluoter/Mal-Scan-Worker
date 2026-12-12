@@ -1,14 +1,20 @@
 # Sourced by the Demo entry point and its GCP and Cloudflare helpers. Only
 # explicit, pinned upgrades are supported. Consume the optional release flag.
 release_args=()
-if [[ ${1:-} == --ux03 ]]; then
+if [[ ${1:-} == --ux03 || ${1:-} == --ux04 ]]; then
+  release_args=("$1")
+  release=${1#--}
   shift
-  release_args=(--ux03)
-  release=ux03
-  label=UX-03
-  predecessor=UX-02
-  old_commit=6c64b437f7a2ae6d5e4c75978cee21c19c6568a0
-  revision=$(cat "$(dirname "${BASH_SOURCE[0]}")/ux03-commit.txt")
+  if [[ $release == ux04 ]]; then
+    label=UX-04
+    predecessor=UX-03
+    old_commit=7855035c0ec8c8e587159086681864d50cc24e9e
+  else
+    label=UX-03
+    predecessor=UX-02
+    old_commit=6c64b437f7a2ae6d5e4c75978cee21c19c6568a0
+  fi
+  revision=$(cat "$(dirname "${BASH_SOURCE[0]}")/$release-commit.txt")
 else
   release=ux01
   label=UX-01

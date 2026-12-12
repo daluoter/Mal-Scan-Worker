@@ -114,8 +114,8 @@ class VerifyUx01Tests(unittest.TestCase):
             },
         }
 
-    def verify(self, *, ux03=False):
-        return tool.verify(self.reports, self.inventory, self.migration, self.image, ux03=ux03)
+    def verify(self, **release):
+        return tool.verify(self.reports, self.inventory, self.migration, self.image, **release)
 
     def prepare_ux03(self):
         plan = self.migration["plan"]
@@ -152,6 +152,84 @@ class VerifyUx01Tests(unittest.TestCase):
                     for name in tool.timing.OPERATIONS
                 },
             }
+
+    def prepare_ux04(self):
+        self.prepare_ux03()
+        plan = self.migration["plan"]
+        plan["source"]["source_commit"] = tool.UX04_PIN.read_text().strip()
+        canonical = json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()
+        self.migration["sha256"] = hashlib.sha256(canonical).hexdigest()
+        for report, run in zip(self.reports, self.runs, strict=True):
+            run["containers"][0]["limits"] = {"cpu": "2", "memory": "4Gi"}
+            report["report_revision"] = 2
+            report["client_result_timing"] = {
+                "dispatch_id": report["timing"]["dispatch_id"],
+                "click_to_report_ready_ms": 60000,
+            }
+            report["stages"] = [
+                {"stage_name": name, "status": "ok" if i < 5 else "skipped"}
+                for i, name in enumerate((
+                    "file-type", "clamav", "yara", "ioc-extract", "deobfuscation",
+                    "format-analysis", "archive-extract", "document-analysis", "sandbox",
+                ))
+            ]
+            operations = report["timing"]["worker"]["profile"]["operations"]
+            for name, count in (
+                ("report_put", 2), ("revision_put", 2), ("checkpoint_put", 8), ("status_put", 5)
+            ):
+                operations[name]["count"] = count
+
+    def test_ux04_valid_measurements_are_separate_from_both_meeting_target(self):
+        self.prepare_ux04()
+        with self.assertRaisesRegex(tool.Incomplete, "UX-03"):
+            self.verify(ux03=True)
+        self.assertTrue(self.verify(ux04=True)["target_met"])
+        client = self.reports[1]["client_result_timing"]
+        client.update(click_to_report_ready_ms=90000, secret="private")
+        result = self.verify(ux04=True)
+        self.assertTrue(result["ux04_verified"])
+        self.assertFalse(result["target_met"])
+        self.assertEqual(result["target_ms"], 60000)
+        first, second = result["samples"]
+        self.assertTrue(first["target_met"])
+        self.assertFalse(second["target_met"])
+        self.assertEqual(first["change_vs_ux03_ms"], -35086)
+        self.assertEqual(second["change_vs_ux03_ms"], 2481)
+        self.assertEqual(first["inferred_worker_puts_including_terminal"], 19)
+        for value in (client["dispatch_id"], "private", self.image):
+            self.assertNotIn(value, json.dumps(result))
+
+    def test_ux04_requires_complete_results_same_resources_and_bound_browser_timing(self):
+        self.prepare_ux04()
+        second = self.reports[1]
+        client = second["client_result_timing"]
+        operations = second["timing"]["worker"]["profile"]["operations"]
+        for target, key, value, message in (
+            (second, "client_result_timing", None, "點擊"),
+            (client, "dispatch_id", str(uuid4()), "點擊"),
+            (client, "click_to_report_ready_ms", True, "點擊"),
+            (client, "click_to_report_ready_ms", 7, "點擊"),
+            (client, "click_to_report_ready_ms", 60000.5, "點擊"),
+            (second, "stages", second["stages"][:-1], "九個"),
+            (second["stages"][0], "status", "skipped", "九個"),
+            (operations["status_put"], "count", 6, "status_put"),
+            (operations["artifact_put"], "count", 2, "artifact_put"),
+            (operations["checkpoint_put"], "count", 7, "checkpoint_put"),
+            (self.runs[1]["containers"][0]["limits"], "cpu", "4", "配額"),
+            (self.runs[0]["containers"][0], "limits", None, "配額"),
+        ):
+            with self.subTest(key=key, value=value), patch.dict(target, {key: value}):
+                with self.assertRaisesRegex(tool.Incomplete, message):
+                    self.verify(ux04=True)
+
+    def test_ux04_cli_rejects_incomplete_inputs_without_leaking_paths(self):
+        argv = "verify --ux04 --migration m --image-file i --inventory e a b".split()
+        output = io.StringIO()
+        with patch.object(sys, "argv", argv), redirect_stdout(output):
+            with patch.object(tool.timing, "load", side_effect=OSError("private")):
+                self.assertEqual(tool.main(), 1)
+        self.assertEqual(set(json.loads(output.getvalue())), {"ux04_verified", "reason"})
+        self.assertNotIn("private", output.getvalue())
 
     def test_ux03_is_opt_in_and_returns_only_allowlisted_metrics(self):
         old_migration = copy.deepcopy(self.migration)

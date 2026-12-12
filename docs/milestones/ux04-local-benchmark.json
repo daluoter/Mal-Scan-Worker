@@ -1,0 +1,363 @@
+{
+  "schema_version": 1,
+  "checklist_id": "UX-04",
+  "scope": "Local Linux CLI and loopback S3 only. No platform startup, production signatures, R2 or billing.",
+  "input": {
+    "name": "ux03-local.txt",
+    "size_bytes": 13,
+    "sha256": "0ba904eae8773b70c75333db4de2f3ac45a8ad4ddba1b242f0b3cfc199391dd8"
+  },
+  "method": {
+    "python": "Python 3.12.14",
+    "clamav_db": "One non-matching local.hdb signature",
+    "object_request_delay_ms": 30,
+    "excluded_warmup_per_build": 1,
+    "pairs": 5,
+    "order": [
+      "baseline first",
+      "candidate first",
+      "baseline first",
+      "candidate first",
+      "baseline first"
+    ],
+    "resources": "Linux wait4 peak RSS and user + system CPU. Wall from process creation to exit.",
+    "terminal": "Store receives signed status after injected delay. Profile excludes this final PUT."
+  },
+  "source_sha256": {
+    "baseline": "a2b7feb8b0b0c188767e9e438eb1e6a32cba5ac4ca2b4ee266a4045615865954",
+    "candidate": "03a3cd61a17564289f1c2bf27e83df06257c0a955449968467db05c9be464c15"
+  },
+  "verified_in_every_run": {
+    "signed_checkpoints": [
+      [
+        "queued",
+        0
+      ],
+      [
+        "running",
+        5
+      ],
+      [
+        "running",
+        6
+      ],
+      [
+        "running",
+        7
+      ],
+      [
+        "running",
+        8
+      ],
+      [
+        "running",
+        9
+      ],
+      [
+        "done",
+        9
+      ],
+      [
+        "done",
+        9
+      ]
+    ],
+    "signed_status_and_selected_revision": true,
+    "report_complete": true,
+    "static": "complete",
+    "batch": "complete",
+    "verdict": "clean",
+    "score": 0,
+    "stages": {
+      "file-type": "ok",
+      "clamav": "ok",
+      "yara": "ok",
+      "ioc-extract": "ok",
+      "deobfuscation": "ok",
+      "format-analysis": "skipped",
+      "archive-extract": "skipped",
+      "document-analysis": "skipped",
+      "sandbox": "skipped"
+    }
+  },
+  "comparison": {
+    "baseline": {
+      "per_run": {
+        "requests": {
+          "GET_manifests": 1,
+          "GET_controls": 1,
+          "DELETE_controls": 1,
+          "PUT_statuses": 10,
+          "GET_uploads": 1,
+          "PUT_artifacts": 1,
+          "PUT_checkpoints": 8,
+          "GET_artifacts": 1,
+          "PUT_report_alias": 6,
+          "PUT_revision": 6
+        },
+        "total_puts": 31,
+        "final_report_revision": 6,
+        "clamav": "ClamAV 1.4.6",
+        "yara": "4.5.4",
+        "yara_rules_sha256": "52cc7df2f9732941bce0f079bb70b36f01f04008b0a458398ef3ee58679a7dcc"
+      },
+      "measurements_in_pair_order": {
+        "entry_to_terminal_ms": [
+          1648,
+          1950,
+          1415,
+          1441,
+          1432
+        ],
+        "scan_to_save_ms": [
+          822,
+          799,
+          754,
+          761,
+          787
+        ],
+        "save_ms": [
+          170,
+          163,
+          167,
+          182,
+          163
+        ],
+        "put_payload_bytes": [
+          540407,
+          540408,
+          540405,
+          540246,
+          540405
+        ],
+        "startup_import_us": [
+          1491395,
+          1489510,
+          717858,
+          713170,
+          753289
+        ],
+        "wall_ms": [
+          3339.287,
+          3643.976,
+          2311.06,
+          2334.745,
+          2387.921
+        ],
+        "peak_rss_kib": [
+          127336,
+          127648,
+          127808,
+          127220,
+          126976
+        ],
+        "cpu_ms": [
+          1465.458,
+          1708.391,
+          1190.323,
+          1212.583,
+          1273.531
+        ]
+      },
+      "medians": {
+        "entry_to_terminal_ms": 1441,
+        "scan_to_save_ms": 787,
+        "save_ms": 167,
+        "put_payload_bytes": 540405,
+        "startup_import_us": 753289,
+        "wall_ms": 2387.921,
+        "peak_rss_kib": 127336,
+        "cpu_ms": 1273.531
+      },
+      "median_operations": {
+        "artifact_fetch": {
+          "count": 1,
+          "total_us": 32404
+        },
+        "artifact_put": {
+          "count": 1,
+          "total_us": 31559
+        },
+        "checkpoint_put": {
+          "count": 8,
+          "total_us": 261407
+        },
+        "clamav_cli": {
+          "count": 1,
+          "total_us": 14091
+        },
+        "clamav_startup": {
+          "count": 1,
+          "total_us": 11744
+        },
+        "clamav_version": {
+          "count": 1,
+          "total_us": 4745
+        },
+        "pipeline_import": {
+          "count": 1,
+          "total_us": 203759
+        },
+        "report_put": {
+          "count": 6,
+          "total_us": 192922
+        },
+        "revision_put": {
+          "count": 6,
+          "total_us": 190951
+        },
+        "source_fetch": {
+          "count": 1,
+          "total_us": 33492
+        },
+        "status_put": {
+          "count": 9,
+          "total_us": 281307
+        },
+        "yara_compile": {
+          "count": 6,
+          "total_us": 30632
+        }
+      }
+    },
+    "candidate": {
+      "per_run": {
+        "requests": {
+          "GET_manifests": 1,
+          "GET_controls": 1,
+          "DELETE_controls": 1,
+          "PUT_statuses": 6,
+          "GET_uploads": 1,
+          "PUT_artifacts": 1,
+          "PUT_checkpoints": 8,
+          "GET_artifacts": 1,
+          "PUT_report_alias": 2,
+          "PUT_revision": 2
+        },
+        "total_puts": 19,
+        "final_report_revision": 2,
+        "clamav": "ClamAV 1.4.6",
+        "yara": "4.5.4",
+        "yara_rules_sha256": "52cc7df2f9732941bce0f079bb70b36f01f04008b0a458398ef3ee58679a7dcc"
+      },
+      "measurements_in_pair_order": {
+        "entry_to_terminal_ms": [
+          1016,
+          1043,
+          960,
+          978,
+          1026
+        ],
+        "scan_to_save_ms": [
+          376,
+          371,
+          366,
+          371,
+          364
+        ],
+        "save_ms": [
+          163,
+          169,
+          164,
+          166,
+          160
+        ],
+        "put_payload_bytes": [
+          263925,
+          263924,
+          263925,
+          263926,
+          263853
+        ],
+        "startup_import_us": [
+          929031,
+          689255,
+          625752,
+          697015,
+          699015
+        ],
+        "wall_ms": [
+          2137.612,
+          1988.567,
+          1763.014,
+          1840.582,
+          1897.611
+        ],
+        "peak_rss_kib": [
+          127324,
+          127148,
+          127056,
+          127332,
+          127208
+        ],
+        "cpu_ms": [
+          1375.133,
+          1237.297,
+          1026.281,
+          1096.514,
+          1155.678
+        ]
+      },
+      "medians": {
+        "entry_to_terminal_ms": 1016,
+        "scan_to_save_ms": 371,
+        "save_ms": 164,
+        "put_payload_bytes": 263925,
+        "startup_import_us": 697015,
+        "wall_ms": 1897.611,
+        "peak_rss_kib": 127208,
+        "cpu_ms": 1155.678
+      },
+      "median_operations": {
+        "artifact_fetch": {
+          "count": 1,
+          "total_us": 32610
+        },
+        "artifact_put": {
+          "count": 1,
+          "total_us": 31518
+        },
+        "checkpoint_put": {
+          "count": 8,
+          "total_us": 252027
+        },
+        "clamav_cli": {
+          "count": 1,
+          "total_us": 10961
+        },
+        "clamav_startup": {
+          "count": 1,
+          "total_us": 8571
+        },
+        "clamav_version": {
+          "count": 1,
+          "total_us": 4283
+        },
+        "pipeline_import": {
+          "count": 1,
+          "total_us": 178013
+        },
+        "report_put": {
+          "count": 2,
+          "total_us": 63349
+        },
+        "revision_put": {
+          "count": 2,
+          "total_us": 63370
+        },
+        "source_fetch": {
+          "count": 1,
+          "total_us": 33482
+        },
+        "status_put": {
+          "count": 5,
+          "total_us": 156002
+        },
+        "yara_compile": {
+          "count": 6,
+          "total_us": 27912
+        }
+      }
+    }
+  }
+}
