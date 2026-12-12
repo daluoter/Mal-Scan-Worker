@@ -12,20 +12,9 @@ import structlog
 from malscan.analysis_contract import REPORT_SCHEMA_VERSION, build_analysis
 from malscan.scoring.adapters import build_direct_evidence
 from malscan.scoring.engine import score_direct_evidence
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from malscan_worker.budget import BudgetLimits, PostgresRootBudget
 from malscan_worker.config import get_settings
-from malscan_worker.db import (
-    StaleAnalysisAttempt,
-    _engine,
-    ensure_root_artifact,
-    get_job_for_context,
-    update_artifact_risk,
-    update_job_result_strict,
-    update_job_stage,
-    update_job_status,
-)
 from malscan_worker.exceptions import (
     ArchivePasswordRequiredError,
     ArchiveWrongPasswordError,
@@ -35,7 +24,6 @@ from malscan_worker.exceptions import (
 from malscan_worker.metrics import stage_latency
 from malscan_worker.sandbox import build_empty_sandbox_result
 from malscan_worker.sandbox.providers import ProviderCheckpointError
-from malscan_worker.sandbox.publisher import publish_sandbox_job
 from malscan_worker.stages.archive_extract import ArchiveExtractStage
 from malscan_worker.stages.base import StageContext, StageResult
 from malscan_worker.stages.clamav import ClamAVStage
@@ -46,7 +34,6 @@ from malscan_worker.stages.format_analysis import FormatAnalysisStage
 from malscan_worker.stages.ioc_extract import IocExtractStage
 from malscan_worker.stages.sandbox import SandboxStage, execute_sandbox_analysis
 from malscan_worker.stages.yara_scan import YaraStage
-from malscan_worker.storage import download_file
 
 log = structlog.get_logger()
 settings = get_settings()
@@ -410,6 +397,18 @@ def _build_sandbox_job_payload(job_data: dict[str, Any], ctx: StageContext) -> d
 
 async def finalize_deferred_sandbox_job(job_data: dict[str, Any]) -> dict[str, Any]:
     """Run sandbox detonation and finalize a previously deferred job."""
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from malscan_worker.db import (
+        StaleAnalysisAttempt,
+        _engine,
+        get_job_for_context,
+        update_artifact_risk,
+        update_job_result_strict,
+        update_job_status,
+    )
+    from malscan_worker.storage import download_file
+
     settings.require_service_configuration()
     job_id = job_data["job_id"]
     work_dir = Path(f"/tmp/{job_id}-sandbox")
@@ -971,6 +970,20 @@ async def _run_stage(
 
 async def run_pipeline(job_data: dict[str, Any]) -> dict[str, Any]:
     """Run the analysis pipeline with high resilience."""
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from malscan_worker.db import (
+        _engine,
+        ensure_root_artifact,
+        get_job_for_context,
+        update_artifact_risk,
+        update_job_result_strict,
+        update_job_stage,
+        update_job_status,
+    )
+    from malscan_worker.sandbox.publisher import publish_sandbox_job
+    from malscan_worker.storage import download_file
+
     settings.require_service_configuration()
     job_id = job_data["job_id"]
     file_id = job_data["file_id"]

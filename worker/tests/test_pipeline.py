@@ -56,22 +56,22 @@ async def test_run_pipeline_success(mocker, tmp_path):
 
     # Mock all external dependencies
     download = mocker.patch(
-        "malscan_worker.pipeline.download_file",
+        "malscan_worker.storage.download_file",
         new_callable=AsyncMock,
         return_value=test_file,
     )
-    mocker.patch("malscan_worker.pipeline.update_job_status", new_callable=AsyncMock)
+    mocker.patch("malscan_worker.db.update_job_status", new_callable=AsyncMock)
     update_job_stage = mocker.patch(
-        "malscan_worker.pipeline.update_job_stage", new_callable=AsyncMock
+        "malscan_worker.db.update_job_stage", new_callable=AsyncMock
     )
-    mocker.patch("malscan_worker.pipeline.update_job_result_strict", new_callable=AsyncMock)
+    mocker.patch("malscan_worker.db.update_job_result_strict", new_callable=AsyncMock)
     mocker.patch(
-        "malscan_worker.pipeline.get_job_for_context",
+        "malscan_worker.db.get_job_for_context",
         new_callable=AsyncMock,
         return_value=None,
     )
     mocker.patch(
-        "malscan_worker.pipeline.ensure_root_artifact",
+        "malscan_worker.db.ensure_root_artifact",
         new_callable=AsyncMock,
         return_value={"id": "artifact-root-1", "root_id": "artifact-root-1"},
     )
@@ -118,20 +118,20 @@ async def test_run_pipeline_stage_failure(mocker, tmp_path):
 
     # Mock dependencies
     mocker.patch(
-        "malscan_worker.pipeline.download_file",
+        "malscan_worker.storage.download_file",
         new_callable=AsyncMock,
         return_value=test_file,
     )
-    mocker.patch("malscan_worker.pipeline.update_job_status", new_callable=AsyncMock)
-    mocker.patch("malscan_worker.pipeline.update_job_stage", new_callable=AsyncMock)
-    mocker.patch("malscan_worker.pipeline.update_job_result_strict", new_callable=AsyncMock)
+    mocker.patch("malscan_worker.db.update_job_status", new_callable=AsyncMock)
+    mocker.patch("malscan_worker.db.update_job_stage", new_callable=AsyncMock)
+    mocker.patch("malscan_worker.db.update_job_result_strict", new_callable=AsyncMock)
     mocker.patch(
-        "malscan_worker.pipeline.get_job_for_context",
+        "malscan_worker.db.get_job_for_context",
         new_callable=AsyncMock,
         return_value=None,
     )
     mocker.patch(
-        "malscan_worker.pipeline.ensure_root_artifact",
+        "malscan_worker.db.ensure_root_artifact",
         new_callable=AsyncMock,
         return_value={"id": "artifact-root-1", "root_id": "artifact-root-1"},
     )
@@ -178,20 +178,20 @@ async def test_run_pipeline_sets_root_artifact_context_before_stage_execution(mo
     test_file.write_bytes(b"test content")
 
     mocker.patch(
-        "malscan_worker.pipeline.download_file",
+        "malscan_worker.storage.download_file",
         new_callable=AsyncMock,
         return_value=test_file,
     )
-    mocker.patch("malscan_worker.pipeline.update_job_status", new_callable=AsyncMock)
-    mocker.patch("malscan_worker.pipeline.update_job_stage", new_callable=AsyncMock)
-    mocker.patch("malscan_worker.pipeline.update_job_result_strict", new_callable=AsyncMock)
+    mocker.patch("malscan_worker.db.update_job_status", new_callable=AsyncMock)
+    mocker.patch("malscan_worker.db.update_job_stage", new_callable=AsyncMock)
+    mocker.patch("malscan_worker.db.update_job_result_strict", new_callable=AsyncMock)
     mocker.patch(
-        "malscan_worker.pipeline.get_job_for_context",
+        "malscan_worker.db.get_job_for_context",
         new_callable=AsyncMock,
         return_value=None,
     )
     ensure_root_artifact = mocker.patch(
-        "malscan_worker.pipeline.ensure_root_artifact",
+        "malscan_worker.db.ensure_root_artifact",
         new_callable=AsyncMock,
         return_value={"id": "artifact-root-1", "root_id": "artifact-root-1"},
     )
@@ -449,37 +449,37 @@ async def test_run_pipeline_defers_sandbox_and_keeps_job_scanning(mocker, tmp_pa
     test_file.write_bytes(b"test content")
 
     mocker.patch(
-        "malscan_worker.pipeline.download_file",
+        "malscan_worker.storage.download_file",
         new_callable=AsyncMock,
         return_value=test_file,
     )
     update_status = mocker.patch(
-        "malscan_worker.pipeline.update_job_status",
+        "malscan_worker.db.update_job_status",
         new_callable=AsyncMock,
     )
     update_stage = mocker.patch(
-        "malscan_worker.pipeline.update_job_stage",
+        "malscan_worker.db.update_job_stage",
         new_callable=AsyncMock,
     )
     update_result_strict = mocker.patch(
-        "malscan_worker.pipeline.update_job_result_strict", new_callable=AsyncMock
+        "malscan_worker.db.update_job_result_strict", new_callable=AsyncMock
     )
     mocker.patch(
-        "malscan_worker.pipeline.get_job_for_context",
+        "malscan_worker.db.get_job_for_context",
         new_callable=AsyncMock,
         return_value=None,
     )
     mocker.patch(
-        "malscan_worker.pipeline.ensure_root_artifact",
+        "malscan_worker.db.ensure_root_artifact",
         new_callable=AsyncMock,
         return_value={"id": "artifact-root-1", "root_id": "artifact-root-1"},
     )
     mocker.patch(
-        "malscan_worker.pipeline.update_artifact_risk",
+        "malscan_worker.db.update_artifact_risk",
         new_callable=AsyncMock,
         create=True,
     )
-    mocker.patch("malscan_worker.pipeline.publish_sandbox_job", new_callable=AsyncMock)
+    mocker.patch("malscan_worker.sandbox.publisher.publish_sandbox_job", new_callable=AsyncMock)
     mocker.patch("malscan_worker.pipeline.stage_latency")
     mocker.patch("malscan_worker.pipeline.PARALLEL_STAGES", [MockStage("stage1")])
     mocker.patch("malscan_worker.pipeline.FORMAT_ANALYSIS_STAGE", MockStage("format-analysis"))
@@ -556,13 +556,13 @@ async def test_finalize_deferred_sandbox_job_reuses_persisted_sandbox_result(moc
         {"result": stored_report, "artifact_id": "artifact-1"},
     )()
 
-    mocker.patch("malscan_worker.pipeline.AsyncSession", DummySession)
+    mocker.patch("sqlalchemy.ext.asyncio.AsyncSession", DummySession)
     download_file = mocker.patch(
-        "malscan_worker.pipeline.download_file",
+        "malscan_worker.storage.download_file",
         new_callable=AsyncMock,
     )
     mocker.patch(
-        "malscan_worker.pipeline.get_job_for_context",
+        "malscan_worker.db.get_job_for_context",
         new_callable=AsyncMock,
         return_value=job_instance,
     )
@@ -571,15 +571,15 @@ async def test_finalize_deferred_sandbox_job_reuses_persisted_sandbox_result(moc
         new_callable=AsyncMock,
     )
     update_result = mocker.patch(
-        "malscan_worker.pipeline.update_job_result_strict",
+        "malscan_worker.db.update_job_result_strict",
         new_callable=AsyncMock,
     )
     update_artifact_risk = mocker.patch(
-        "malscan_worker.pipeline.update_artifact_risk",
+        "malscan_worker.db.update_artifact_risk",
         new_callable=AsyncMock,
     )
     update_status = mocker.patch(
-        "malscan_worker.pipeline.update_job_status",
+        "malscan_worker.db.update_job_status",
         new_callable=AsyncMock,
     )
 
@@ -668,14 +668,14 @@ async def test_finalize_deferred_sandbox_job_tolerates_artifact_risk_failure(
         {"result": partial_report, "artifact_id": "artifact-1"},
     )()
 
-    mocker.patch("malscan_worker.pipeline.AsyncSession", DummySession)
+    mocker.patch("sqlalchemy.ext.asyncio.AsyncSession", DummySession)
     mocker.patch(
-        "malscan_worker.pipeline.download_file",
+        "malscan_worker.storage.download_file",
         new_callable=AsyncMock,
         return_value=sample_file,
     )
     mocker.patch(
-        "malscan_worker.pipeline.get_job_for_context",
+        "malscan_worker.db.get_job_for_context",
         new_callable=AsyncMock,
         return_value=job_instance,
     )
@@ -689,16 +689,16 @@ async def test_finalize_deferred_sandbox_job_tolerates_artifact_risk_failure(
         return_value=final_report,
     )
     update_result = mocker.patch(
-        "malscan_worker.pipeline.update_job_result_strict",
+        "malscan_worker.db.update_job_result_strict",
         new_callable=AsyncMock,
     )
     mocker.patch(
-        "malscan_worker.pipeline.update_artifact_risk",
+        "malscan_worker.db.update_artifact_risk",
         new_callable=AsyncMock,
         side_effect=RuntimeError("artifact update failed"),
     )
     update_status = mocker.patch(
-        "malscan_worker.pipeline.update_job_status",
+        "malscan_worker.db.update_job_status",
         new_callable=AsyncMock,
     )
 

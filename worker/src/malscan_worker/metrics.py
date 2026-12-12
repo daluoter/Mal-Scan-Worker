@@ -1,6 +1,9 @@
 """Prometheus metrics server for worker."""
 
-from aiohttp import web
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
     Counter,
@@ -8,6 +11,9 @@ from prometheus_client import (
     Histogram,
     generate_latest,
 )
+
+if TYPE_CHECKING:
+    from aiohttp import web
 
 # Metrics definitions
 job_total = Counter(
@@ -53,6 +59,8 @@ deobfuscation_truncation_total = Counter(
 
 async def metrics_handler(request: web.Request) -> web.Response:
     """Prometheus metrics endpoint."""
+    from aiohttp import web
+
     return web.Response(
         body=generate_latest(),
         headers={"Content-Type": CONTENT_TYPE_LATEST},
@@ -61,16 +69,22 @@ async def metrics_handler(request: web.Request) -> web.Response:
 
 async def health_handler(request: web.Request) -> web.Response:
     """Health check endpoint."""
+    from aiohttp import web
+
     return web.Response(text="ok")
 
 
 async def ready_handler(request: web.Request) -> web.Response:
     """Readiness check endpoint."""
+    from aiohttp import web
+
     return web.Response(text="ready")
 
 
 async def start_metrics_server(port: int = 9090) -> web.AppRunner:
     """Start aiohttp server for metrics and health endpoints."""
+    from aiohttp import web
+
     app = web.Application()
     app.router.add_get("/metrics", metrics_handler)
     app.router.add_get("/health", health_handler)

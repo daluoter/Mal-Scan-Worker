@@ -1,5 +1,7 @@
 """ClamAV stage with explicit daemon and standalone container adapters."""
 
+from __future__ import annotations
+
 import asyncio
 import os
 import re
@@ -7,19 +9,22 @@ import signal
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import cast
-
-import pyclamd
+from typing import TYPE_CHECKING, cast
 
 from malscan_worker.config import get_settings
 from malscan_worker.dispatch_metrics import collecting, measure, record_duration
 from malscan_worker.stages.base import Stage, StageContext, StageResult
+
+if TYPE_CHECKING:
+    import pyclamd
 
 settings = get_settings()
 
 
 def _get_clamd_client() -> pyclamd.ClamdNetworkSocket:
     """Connect to the configured self-hosted ClamAV daemon."""
+    import pyclamd
+
     return pyclamd.ClamdNetworkSocket(
         host=settings.clamav_host,
         port=settings.clamav_port,

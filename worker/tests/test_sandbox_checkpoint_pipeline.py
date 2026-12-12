@@ -39,21 +39,21 @@ def prepare_case(mocker, tmp_path, sandbox):
         },
         "stages": [],
     }
-    mocker.patch("malscan_worker.pipeline.AsyncSession", Session)
+    mocker.patch("sqlalchemy.ext.asyncio.AsyncSession", Session)
     mocker.patch(
-        "malscan_worker.pipeline.get_job_for_context",
+        "malscan_worker.db.get_job_for_context",
         new_callable=AsyncMock,
         return_value=SimpleNamespace(result=report, artifact_id=None),
     )
     fixture = tmp_path / "sample.bin"
     fixture.write_bytes(b"sample")
     download = mocker.patch(
-        "malscan_worker.pipeline.download_file", new_callable=AsyncMock, return_value=fixture
+        "malscan_worker.storage.download_file", new_callable=AsyncMock, return_value=fixture
     )
     persist = mocker.patch(
-        "malscan_worker.pipeline.update_job_result_strict", new_callable=AsyncMock
+        "malscan_worker.db.update_job_result_strict", new_callable=AsyncMock
     )
-    status = mocker.patch("malscan_worker.pipeline.update_job_status", new_callable=AsyncMock)
+    status = mocker.patch("malscan_worker.db.update_job_status", new_callable=AsyncMock)
     return report, download, persist, status
 
 

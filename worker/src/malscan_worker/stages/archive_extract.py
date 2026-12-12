@@ -17,7 +17,6 @@ import structlog
 
 from malscan_worker.budget import BudgetExceeded
 from malscan_worker.config import get_settings
-from malscan_worker.db import create_artifact
 from malscan_worker.exceptions import (
     ArchivePasswordRequiredError,
     ArchiveWrongPasswordError,
@@ -34,8 +33,8 @@ from malscan_worker.heuristics.archive import (
     build_archive_summary,
 )
 from malscan_worker.heuristics.models import HeuristicHit
+from malscan_worker.stages._submission import InternalJobSubmitter, create_artifact
 from malscan_worker.stages.base import Stage, StageContext, StageResult
-from malscan_worker.utils.submission import InternalJobSubmitter
 
 logger = structlog.get_logger()
 

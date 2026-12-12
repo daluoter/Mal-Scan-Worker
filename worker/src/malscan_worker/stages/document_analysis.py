@@ -17,10 +17,12 @@ import struct
 import tempfile
 import zipfile
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import replace
 from datetime import datetime, timezone
+from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from xml.etree import ElementTree
 
 import structlog
@@ -32,43 +34,37 @@ from malscan_worker.analyzers.office_embedded import (
 )
 from malscan_worker.budget import BudgetExceeded, reservation_key
 from malscan_worker.config import get_settings
-from malscan_worker.db import create_artifact
 from malscan_worker.extractors.process import run_parser_bounded
+from malscan_worker.stages._submission import InternalJobSubmitter, create_artifact
 from malscan_worker.stages.base import Stage, StageContext, StageResult
-from malscan_worker.utils.submission import InternalJobSubmitter
 
 log = structlog.get_logger()
 
-# ---------------------------------------------------------------------------
-# Optional dependency imports — graceful degradation
-# ---------------------------------------------------------------------------
-try:
-    from oletools import oleid  # noqa: F401
 
-    HAS_OLEID = True
-except ImportError:
-    HAS_OLEID = False
+class _DocumentParsers(NamedTuple):
+    rtf: type[Any] | None
+    oleid: type[Any] | None
+    vba: type[Any] | None
 
-try:
-    from oletools import rtfobj as _rtfobj  # noqa: F401
 
-    HAS_RTFOBJ = True
-except ImportError:
-    HAS_RTFOBJ = False
+@cache
+def _document_parsers() -> _DocumentParsers:
+    """Keep optional parser availability independent."""
+    rtf = oleid = vba = None
+    with suppress(ImportError):
+        from oletools.rtfobj import RtfObjParser
 
-try:
-    from oletools.olevba import VBA_Parser  # noqa: F401
+        rtf = RtfObjParser
+    with suppress(ImportError):
+        from oletools.oleid import OleID
 
-    HAS_OLEVBA = True
-except ImportError:
-    HAS_OLEVBA = False
+        oleid = OleID
+    with suppress(ImportError):
+        from oletools.olevba import VBA_Parser
 
-try:
-    from oletools import oleobj as _oleobj  # noqa: F401
+        vba = VBA_Parser
+    return _DocumentParsers(rtf, oleid, vba)
 
-    HAS_OLEOBJ = True
-except ImportError:
-    HAS_OLEOBJ = False
 
 # ---------------------------------------------------------------------------
 # Constants — size / depth guards
@@ -405,6 +401,10 @@ class DocumentAnalysisStage(Stage):
         extract_parent.mkdir(parents=True, mode=0o700, exist_ok=True)
         extract_dir = Path(tempfile.mkdtemp(prefix="parse-", dir=extract_parent))
 
+        # Load once in the parent so every bounded parser child inherits the
+        # same modules, including the separate format and document passes.
+        _document_parsers()
+
         def parse(
             reserve: Callable[[str, int, int], None],
         ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -552,10 +552,7 @@ class DocumentAnalysisStage(Stage):
         # 2. oletools.rtfobj — extract embedded OLE objects from RTF
         # Isolated so that a parser crash does not prevent steps 3–4.
         try:
-            if HAS_RTFOBJ:
-                self._rtfobj_extract(ctx, raw, findings, artifacts, extract_dir)
-            else:
-                self._rtf_fallback_extract(raw, findings, artifacts, extract_dir, ctx=ctx)
+            self._rtfobj_extract(ctx, raw, findings, artifacts, extract_dir)
         except Exception as exc:
             log.warning("rtfobj_extract_error", job_id=ctx.job_id, error=str(exc))
             findings["errors"].append(f"rtfobj extraction error: {exc}")
@@ -588,9 +585,12 @@ class DocumentAnalysisStage(Stage):
         extract_dir: Path,
     ) -> None:
         """Use oletools.rtfobj to enumerate and extract embedded objects."""
-        from oletools.rtfobj import RtfObjParser
+        parser_type = _document_parsers().rtf
+        if parser_type is None:
+            self._rtf_fallback_extract(raw, findings, artifacts, extract_dir, ctx=ctx)
+            return
 
-        parser = RtfObjParser(raw)
+        parser = parser_type(raw)
         parser.parse()
 
         for idx, obj in enumerate(parser.objects):
@@ -741,8 +741,7 @@ class DocumentAnalysisStage(Stage):
         raw = file_path.read_bytes()
 
         # 1. oleid indicators
-        if HAS_OLEID:
-            self._oleid_scan(ctx, findings)
+        self._oleid_scan(ctx, findings)
 
         # 2. Embedded OLE objects via oleobj
         self._oleobj_extract(ctx, findings, artifacts, extract_dir)
@@ -761,9 +760,11 @@ class DocumentAnalysisStage(Stage):
 
     def _oleid_scan(self, ctx: StageContext, findings: dict[str, Any]) -> None:
         """Use oleid to get quick document risk indicators."""
-        from oletools.oleid import OleID
+        parser_type = _document_parsers().oleid
+        if parser_type is None:
+            return
 
-        oid = OleID(str(ctx.file_path))
+        oid = parser_type(str(ctx.file_path))
         try:
             indicators = oid.check()
         except Exception as exc:
@@ -1102,12 +1103,13 @@ class DocumentAnalysisStage(Stage):
 
     def _analyse_vba(self, ctx: StageContext, findings: dict[str, Any]) -> None:
         """Extract and inspect VBA macros using olevba."""
-        if not HAS_OLEVBA:
+        parser_type = _document_parsers().vba
+        if parser_type is None:
             findings["errors"].append("oletools.olevba unavailable — macro analysis skipped")
             return
 
         try:
-            vba = VBA_Parser(str(ctx.file_path))
+            vba = parser_type(str(ctx.file_path))
         except Exception as exc:
             findings["errors"].append(f"VBA_Parser init error: {exc}")
             return

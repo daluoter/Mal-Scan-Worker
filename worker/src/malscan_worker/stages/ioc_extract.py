@@ -10,9 +10,8 @@ from typing import Any
 
 from malscan_worker.budget import BudgetExceeded, reservation_key
 from malscan_worker.config import get_settings
-from malscan_worker.db import create_artifact
+from malscan_worker.stages._submission import InternalJobSubmitter, create_artifact
 from malscan_worker.stages.base import Stage, StageContext, StageResult
-from malscan_worker.utils.submission import InternalJobSubmitter
 
 # IOC patterns
 URL_PATTERN = re.compile(

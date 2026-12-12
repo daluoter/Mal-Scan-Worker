@@ -175,35 +175,35 @@ async def test_disabled_sandbox_job_finalizes_without_sandbox_queue_or_findings(
         "malscan_worker.stages.sandbox.get_settings",
         return_value=_settings(sandbox_enabled=False),
     )
-    mocker.patch("malscan_worker.pipeline.AsyncSession", _DummySession)
+    mocker.patch("sqlalchemy.ext.asyncio.AsyncSession", _DummySession)
     mocker.patch(
-        "malscan_worker.pipeline.download_file",
+        "malscan_worker.storage.download_file",
         new_callable=AsyncMock,
         return_value=test_file,
     )
     mocker.patch(
-        "malscan_worker.pipeline.get_job_for_context",
+        "malscan_worker.db.get_job_for_context",
         new_callable=AsyncMock,
         return_value=None,
     )
     mocker.patch(
-        "malscan_worker.pipeline.ensure_root_artifact",
+        "malscan_worker.db.ensure_root_artifact",
         new_callable=AsyncMock,
         return_value={"id": "artifact-1", "root_id": "artifact-1"},
     )
-    mocker.patch("malscan_worker.pipeline.update_job_stage", new_callable=AsyncMock)
+    mocker.patch("malscan_worker.db.update_job_stage", new_callable=AsyncMock)
     pipeline_update_status = mocker.patch(
-        "malscan_worker.pipeline.update_job_status", new_callable=AsyncMock
+        "malscan_worker.db.update_job_status", new_callable=AsyncMock
     )
     consumer_update_status = mocker.patch(
         "malscan_worker.consumer.update_job_status", new_callable=AsyncMock
     )
     update_result_strict = mocker.patch(
-        "malscan_worker.pipeline.update_job_result_strict", new_callable=AsyncMock
+        "malscan_worker.db.update_job_result_strict", new_callable=AsyncMock
     )
-    mocker.patch("malscan_worker.pipeline.update_artifact_risk", new_callable=AsyncMock)
+    mocker.patch("malscan_worker.db.update_artifact_risk", new_callable=AsyncMock)
     publish_sandbox_job = mocker.patch(
-        "malscan_worker.pipeline.publish_sandbox_job", new_callable=AsyncMock
+        "malscan_worker.sandbox.publisher.publish_sandbox_job", new_callable=AsyncMock
     )
     mocker.patch("malscan_worker.pipeline.stage_latency")
     mocker.patch("malscan_worker.pipeline.PARALLEL_STAGES", [_SuccessfulStage("file-type")])

@@ -207,22 +207,22 @@ def test_report_checkpoint_does_not_store_password_fields(ctx):
 
 def patch_pipeline(mocker, ctx, *, job=None):
     mocker.patch(
-        "malscan_worker.pipeline.download_file", new_callable=AsyncMock, return_value=ctx.file_path
+        "malscan_worker.storage.download_file", new_callable=AsyncMock, return_value=ctx.file_path
     )
     mocker.patch(
-        "malscan_worker.pipeline.get_job_for_context", new_callable=AsyncMock, return_value=job
+        "malscan_worker.db.get_job_for_context", new_callable=AsyncMock, return_value=job
     )
     mocker.patch(
-        "malscan_worker.pipeline.ensure_root_artifact",
+        "malscan_worker.db.ensure_root_artifact",
         new_callable=AsyncMock,
         return_value={"id": ctx.artifact_id, "root_id": ctx.root_artifact_id},
     )
-    mocker.patch("malscan_worker.pipeline.update_job_stage", new_callable=AsyncMock)
-    status = mocker.patch("malscan_worker.pipeline.update_job_status", new_callable=AsyncMock)
+    mocker.patch("malscan_worker.db.update_job_stage", new_callable=AsyncMock)
+    status = mocker.patch("malscan_worker.db.update_job_status", new_callable=AsyncMock)
     persist = mocker.patch(
-        "malscan_worker.pipeline.update_job_result_strict", new_callable=AsyncMock
+        "malscan_worker.db.update_job_result_strict", new_callable=AsyncMock
     )
-    mocker.patch("malscan_worker.pipeline.update_artifact_risk", new_callable=AsyncMock)
+    mocker.patch("malscan_worker.db.update_artifact_risk", new_callable=AsyncMock)
     mocker.patch(
         "malscan_worker.pipeline.PostgresRootBudget.initialize",
         new_callable=AsyncMock,
@@ -289,7 +289,7 @@ async def test_dynamic_dispatch_failure_keeps_static_without_synthetic_findings(
         ],
     )
     mocker.patch(
-        "malscan_worker.pipeline.publish_sandbox_job",
+        "malscan_worker.sandbox.publisher.publish_sandbox_job",
         new_callable=AsyncMock,
         side_effect=OSError("queue down"),
     )

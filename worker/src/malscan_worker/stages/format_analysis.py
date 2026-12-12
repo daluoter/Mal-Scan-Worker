@@ -18,11 +18,10 @@ from malscan_worker.analyzers import get_default_analyzer_registry
 from malscan_worker.analyzers.base import AnalyzerArtifact, JsonValue
 from malscan_worker.budget import BudgetExceeded, reservation_key
 from malscan_worker.config import get_settings
-from malscan_worker.db import create_artifact
 from malscan_worker.exceptions import ArchivePasswordRequiredError, ArchiveWrongPasswordError
 from malscan_worker.heuristics.models import HeuristicHit
+from malscan_worker.stages._submission import InternalJobSubmitter, create_artifact
 from malscan_worker.stages.base import Stage, StageContext, StageResult
-from malscan_worker.utils.submission import InternalJobSubmitter
 
 log = structlog.get_logger()
 

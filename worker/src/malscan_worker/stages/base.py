@@ -1,14 +1,17 @@
 """Base classes for pipeline stages."""
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from malscan.models.job import Job
-from sqlalchemy.ext.asyncio import AsyncSession
+if TYPE_CHECKING:
+    from malscan.models.job import Job
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 
 @dataclass
@@ -22,7 +25,7 @@ class StageContext:
     original_filename: str
     file_path: Path | None
     archive_password: str | None = None
-    previous_results: list["StageResult"] = field(default_factory=list)
+    previous_results: list[StageResult] = field(default_factory=list)
     job: Job | None = field(default=None)
     db: AsyncSession | None = field(default=None)
     artifact_id: str | None = None

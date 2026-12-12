@@ -26,7 +26,7 @@ def mock_db_session() -> Generator[AsyncMock, None, None]:
 @pytest.fixture
 def mock_storage(mocker) -> Generator[MagicMock, None, None]:
     """Mock storage operations."""
-    mock_down = mocker.patch("malscan_worker.pipeline.download_file", new_callable=AsyncMock)
+    mock_down = mocker.patch("malscan_worker.storage.download_file", new_callable=AsyncMock)
     mock_down.return_value = None
     yield mock_down
 

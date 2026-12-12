@@ -6,13 +6,15 @@ import asyncio
 import hashlib
 from collections.abc import Awaitable
 from pathlib import Path
-from typing import Any, Callable, cast
+from typing import TYPE_CHECKING, Any, Callable, cast
 from urllib.parse import urlparse
 
-import aiohttp
 import structlog
 
 from malscan_worker.config import Settings, get_settings
+
+if TYPE_CHECKING:
+    import aiohttp
 
 log = structlog.get_logger()
 
@@ -408,6 +410,8 @@ class CAPEv2SandboxProvider:
         if not file_path.exists():
             raise ProviderUnavailableError(f"Sandbox file not found: {file_path}")
 
+        import aiohttp
+
         with file_path.open("rb") as handle:
             form = aiohttp.FormData()
             form.add_field(
@@ -427,6 +431,9 @@ class CAPEv2SandboxProvider:
     async def submit_url(self, session: aiohttp.ClientSession, url: str) -> str:
         if not self.enable_url_submission:
             raise ProviderUnavailableError("SANDBOX_ENABLE_URL_SUBMISSION is disabled")
+
+        import aiohttp
+
         form = aiohttp.FormData()
         form.add_field("url", url)
         payload = await self._request_json(
@@ -777,6 +784,8 @@ class CAPEv2SandboxProvider:
                 await on_checkpoint(state)
             except Exception as exc:
                 raise ProviderCheckpointError("Sandbox checkpoint was not confirmed") from exc
+
+        import aiohttp
 
         submission_started = False
         timeout = aiohttp.ClientTimeout(total=float(self.timeout_seconds))
