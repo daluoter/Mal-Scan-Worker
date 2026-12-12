@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "checklist_id": "UX-02",
+  "checklist_status": "completed_for_this_production_sample",
+  "observed_date_taipei": "2026-12-12",
+  "application_commit": "6c64b437f7a2ae6d5e4c75978cee21c19c6568a0",
+  "scope": "One production Pages text upload with a same-tab reload while waiting for the worker, followed by automatic navigation and a downloaded root report.",
+  "web": {
+    "worker_version_id_as_reported": "1a065012-187c-43a0-a4df-5458e308c88b",
+    "worker_tag_as_reported": "ux02-6c64b43",
+    "public_control_health": "ok",
+    "pages_deployment_id_as_reported": "85f3f903-8807-4ad5-9b70-3fcb09e11e86",
+    "matching_asset_sha256": {
+      "index-Bvt4qDh-.js": "df63cb9ef6e28018e934cb5cf2d2b0296231353b4d8cf1f21c8cc7b93fe23a81",
+      "index-CybgZJAU.css": "d76ab2c82a8e132aa7ffa54a56df154b77aae8879b4c89e9fdde230110eac5b6"
+    },
+    "compared_sources": [
+      "local production build at application commit",
+      "production Pages",
+      "reported Pages deployment URL"
+    ]
+  },
+  "browser_recording": {
+    "upload_ticket_requests": 1,
+    "file_upload_requests": 1,
+    "same_job_and_dispatch_through_reload": true,
+    "reload_phase": "waiting_for_worker",
+    "http_200_polls": 27,
+    "polls_after_reload": 25,
+    "poll_counts": {
+      "waiting_for_worker": 14,
+      "preparing": 1,
+      "analyzing": 9,
+      "saving_report": 2,
+      "done": 1
+    },
+    "ui_observations_matching_latest_poll": 5,
+    "phase_labels_in_order": [
+      "派送已受理，等待掃描程序回報",
+      "掃描程序準備中",
+      "正在分析檔案",
+      "正在保存報告"
+    ],
+    "progress_bar_or_percentage_visible": false,
+    "partial_report_available_during_analysis_and_save": true,
+    "both_saving_polls_before_final_write_returned": true,
+    "auto_navigated_to_report": true,
+    "click_to_report_ready_ms": 85627,
+    "console_errors": 0
+  },
+  "root_report": {
+    "filename": "ux02-local.txt",
+    "size_bytes": 13,
+    "sha256": "0ba904eae8773b70c75333db4de2f3ac45a8ad4ddba1b242f0b3cfc199391dd8",
+    "job_status": "done",
+    "report_complete": true,
+    "static_analysis_status": "complete",
+    "batch_analysis_status": "complete",
+    "clamav": "ok",
+    "clamav_database_version": "28208",
+    "yara": "ok",
+    "yara_ruleset_version": "1.1.0",
+    "verdict": "clean",
+    "score": 0
+  },
+  "cloud_run_inventory": {
+    "candidate_build": "SUCCESS",
+    "probe_build": "SUCCESS",
+    "activation_heartbeat_build": "SUCCESS",
+    "dispatch_sequence": 1,
+    "observed_linked_successful_executions": 1,
+    "matching_build_job_and_execution_image_digest": "sha256:8a92342e2df8017d0839b539d9807ad6d98495f7338620ce185023809066c167",
+    "created_to_started_seconds": 32.439058
+  },
+  "recomputed_timing": {
+    "intervals_ms": {
+      "server_upload": 764,
+      "prepare_dispatch": 950,
+      "dispatch_request": 1840,
+      "dispatch_accepted_to_worker_entry": 37425,
+      "worker_entry_to_first_stage": 6121,
+      "scan_to_final_report_start": 30296,
+      "final_report_save": 5096,
+      "saved_to_terminal_status_publish": 622,
+      "status_publish_to_control_observation": 1764
+    },
+    "post_upload_to_terminal_status_ms": 82350,
+    "browser_upload_round_trip_ms": 3677,
+    "browser_observed_minus_server_updated_at_ms_range": [
+      8225,
+      8242
+    ],
+    "clock_note": "Elapsed times use separate browser and server timelines. The timestamp differences include clock offset and response transit."
+  },
+  "retention_followup": {
+    "checklist_id": "P0-18",
+    "root_mapping": "The single root in the private UX-02 browser recording and report.",
+    "retention_expires_at": "2026-12-13T04:07:09.414Z",
+    "expiry_cleanup_and_access_revocation": "pending readback after expiry"
+  }
+}
