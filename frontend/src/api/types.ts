@@ -421,6 +421,10 @@ export interface Report {
         response_received_at_ms: number
         round_trip_ms: number
     }
+    client_result_timing?: {
+        dispatch_id: string
+        click_to_report_ready_ms: number
+    }
     client_poll_timing?: {
         dispatch_id: string
         poll_count: number

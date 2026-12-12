@@ -458,6 +458,7 @@ async def execute_cloud(
             checkpoint_key=control["checkpoint_key"],
             checkpoint_secret=key,
             on_report=publish,
+            coalesce_skipped_reports=True,
             on_stage_start=lambda: publish_phase_start("first_stage_started_at_ms"),
             on_final_report_start=lambda: publish_phase_start("final_report_started_at_ms"),
         )

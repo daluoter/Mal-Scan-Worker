@@ -54,6 +54,33 @@ def _stage_result(document: dict[str, Any]) -> StageResult:
     return StageResult(**data)
 
 
+_NOT_APPLICABLE = {
+    "format-analysis": "No analyzer matched",
+    "archive-extract": "Not an archive",
+    "document-analysis": "Not a supported document format",
+}
+
+
+def _can_defer_publication(result: StageResult) -> bool:
+    """Defer only known empty outcomes. New reasons and evidence stay visible."""
+    if (
+        result.status != "skipped"
+        or result.error is not None
+        or result.artifacts
+        or result.tool_version is not None
+        or result.rules_version is not None
+    ):
+        return False
+    if result.stage_name == "sandbox":
+        from malscan_worker.sandbox import build_empty_sandbox_result
+
+        return result.findings == build_empty_sandbox_result(
+            provider=result.findings.get("provider"), status="disabled"
+        )
+    reason = _NOT_APPLICABLE.get(result.stage_name)
+    return reason is not None and result.findings == {"reason": reason}
+
+
 class RootBatchRunner:
     """Run a root and all derived artifacts through the shared stage executor.
 
@@ -82,6 +109,7 @@ class RootBatchRunner:
         on_report: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
         on_stage_start: Callable[[], Awaitable[None] | None] | None = None,
         on_final_report_start: Callable[[], Awaitable[None] | None] | None = None,
+        coalesce_skipped_reports: bool = False,
     ):
         if isinstance(max_depth, bool) or not isinstance(max_depth, int) or max_depth < 0:
             raise ValueError("Max depth must be non-negative")
@@ -98,6 +126,7 @@ class RootBatchRunner:
             raise ValueError("Checkpoint authentication requires at least 256 bits")
         self.checkpoint_secret = checkpoint_secret
         self.on_report = on_report
+        self.coalesce_skipped_reports = coalesce_skipped_reports
         self.on_stage_start = on_stage_start
         self.on_final_report_start = on_final_report_start
         self.checkpoint_path = self.state_dir / "checkpoint.json"
@@ -422,8 +451,10 @@ class RootBatchRunner:
         started_at = datetime.now(timezone.utc)
         artifact["status"] = "running"
         artifact.pop("reason", None)
+        previous_count = 0
 
         async def checkpoint(results: list[StageResult]) -> None:
+            nonlocal previous_count
             # On resume the executor replays saved groups in order. Publishing a
             # shorter prefix would discard later work if recovery is interrupted.
             if initial and results == initial[: len(results)]:
@@ -440,7 +471,16 @@ class RootBatchRunner:
                 int((datetime.now(timezone.utc) - started_at).total_seconds() * 1000),
             )
             await self._save()
-            await self._publish_report()
+            # Always publish this artifact's first fresh group on each attempt.
+            # Later empty stages are included in the next partial or final report.
+            if not (
+                self.coalesce_skipped_reports
+                and previous_count > 0
+                and len(results) == previous_count + 1
+                and _can_defer_publication(results[-1])
+            ):
+                await self._publish_report()
+            previous_count = len(results)
 
         try:
             # The executor checkpoints the parallel group and each sequential

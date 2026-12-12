@@ -11,7 +11,7 @@ require.extensions['.ts'] = (module, filename) => {
     })
     module._compile(outputText, filename)
 }
-const { CloudTransport } = require('../src/api/cloudTransport.ts')
+const { CloudTransport, reportNavigation, reportReadyTiming } = require('../src/api/cloudTransport.ts')
 const { jobStatusLabel } = require('../src/constants/status.ts')
 const ROOT = '11111111-1111-4111-8111-111111111111'
 const CHILD = '22222222-2222-5222-8222-222222222222'
@@ -129,6 +129,73 @@ test('root JSON after refresh keeps the raw upload round trip and the matching r
     assert.equal(child.client_upload_timing, undefined)
     assert.equal(child.timing, undefined)
     assert.equal((await client.getJobStatus(CHILD)).timing, undefined)
+})
+
+test('the root result interval starts at the browser click and ends at render, without modifying wire timing', async (t) => {
+    const client = new CloudTransport(BASE, ownedStorage())
+    const timing = { schema_version: 1, dispatch_id: DISPATCH, dispatch_sequence: 1 }
+    const done = status({ status: 'done', password_attempts: 0, total_password_submissions: 0, password_required_artifacts: [] })
+    const click = { rootId: ROOT, clickedAt: 50.5 }
+    let now = 300
+    t.mock.method(performance, 'now', () => now)
+    t.mock.method(global, 'fetch', async (url) => {
+        now += 100
+        if (url.includes('/jobs/')) return json({ ...done, timing })
+        return json(report({ timing, control_status: done, report_complete: true, pending_descendants: 0,
+            client_result_timing: { spoofed: true } }))
+    })
+    const navigation = reportNavigation(click, ROOT, await client.getJobStatus(ROOT))
+    const data = await client.getReport(ROOT)
+    assert.equal(data.client_result_timing, undefined)
+    now += 30.25
+    const result = reportReadyTiming(navigation, ROOT, data)
+    assert.deepEqual(result, { dispatch_id: DISPATCH, click_to_report_ready_ms: 480 })
+    assert.deepEqual(data.timing, timing)
+    assert.equal(data.client_poll_timing.terminal_round_trip_ms, 100)
+    const child = await client.getReport(OTHER)
+    assert.equal(reportReadyTiming(navigation, OTHER, child), undefined)
+    assert.equal(child.client_result_timing, undefined)
+})
+
+test('automatic report navigation requires the uploaded root and confirmed first dispatch', () => {
+    const click = { rootId: ROOT, clickedAt: 100 }
+    const timing = { schema_version: 1, dispatch_id: DISPATCH, dispatch_sequence: 1 }
+    const done = status({ timing, status: 'done', password_attempts: 0, total_password_submissions: 0, password_required_artifacts: [] })
+    assert.equal(reportNavigation(undefined, ROOT, done), undefined)
+    assert.equal(reportNavigation({ ...click, rootId: OTHER }, ROOT, done), undefined)
+    for (const invalid of [
+        { job_id: OTHER }, { parent_job_id: OTHER }, { status: 'password_required' }, { status: 'failed' },
+        { dispatch_uncertain: true }, { report_available: false }, { total_password_submissions: 1 },
+        { timing: undefined }, { timing: { ...timing, dispatch_sequence: 2 } },
+        { timing: { ...timing, schema_version: 2 } }, { timing: { ...timing, dispatch_id: 'invalid' } },
+    ]) assert.equal(reportNavigation(click, ROOT, { ...done, ...invalid }), undefined)
+})
+
+test('manual, stale, partial, resumed and invalid-clock results are unmeasured', (t) => {
+    t.mock.method(performance, 'now', () => 200)
+    const navigation = { rootId: ROOT, clickedAt: 50, dispatchId: DISPATCH }
+    const timing = { schema_version: 1, dispatch_id: DISPATCH, dispatch_sequence: 1 }
+    const done = report({ timing, job_status: 'done', report_complete: true, execution_active: false,
+        total_password_submissions: 0, pending_descendants: 0, password_required_artifacts: [] })
+    assert.equal(reportReadyTiming(null, ROOT, done), undefined)
+    assert.equal(reportReadyTiming(navigation, CHILD, done), undefined)
+    for (const clickedAt of [200, 201, -1, '42', NaN, Infinity]) {
+        assert.equal(reportReadyTiming({ ...navigation, clickedAt }, ROOT, done), undefined)
+    }
+    for (const invalid of [
+        { job_id: OTHER }, { parent_job_id: OTHER }, { job_status: 'scanning' }, { report_complete: false },
+        { requires_reconciliation: true }, { execution_active: true }, { total_password_submissions: 1 }, { pending_descendants: 1 },
+        { timing: undefined }, { timing: { ...timing, dispatch_sequence: 2 } },
+        { timing: { ...timing, dispatch_id: OTHER } }, { timing: { ...timing, schema_version: 2 } },
+    ]) assert.equal(reportReadyTiming(navigation, ROOT, { ...done, ...invalid }), undefined)
+})
+
+test('a mismatched root status cannot be relabelled as the requested job', async (t) => {
+    const saved = ownedStorage()
+    const client = new CloudTransport(BASE, saved)
+    t.mock.method(global, 'fetch', async () => json(status({ job_id: OTHER, status: 'done' })))
+    await assert.rejects(client.getJobStatus(ROOT), /工作 ID 不符/)
+    assert.equal(saved.values.size, 1)
 })
 
 test('root status polling survives reload, stops at confirmed completion and excludes child and report reads', async (t) => {

@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import zipfile
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
@@ -23,8 +24,10 @@ from malscan_worker.runtime import (
     RootBatchRunner,
     S3ObjectStore,
 )
+from malscan_worker.runtime.batch import _can_defer_publication
 from malscan_worker.runtime.checkpoint import verify_state
 from malscan_worker.runtime.manifest import SourceReference, file_identity
+from malscan_worker.sandbox import build_empty_sandbox_result
 from malscan_worker.stages.archive_extract import ArchiveExtractStage
 from malscan_worker.stages.base import StageResult
 from malscan_worker.stages.document_analysis import DocumentAnalysisStage
@@ -189,7 +192,8 @@ async def test_single_stream_archives_use_default_occurrence(tmp_path, suffix, c
 
 
 @pytest.mark.asyncio
-async def test_nested_different_passwords_resume_same_tree_without_rescanning(tmp_path):
+@pytest.mark.parametrize("coalesce", [False, True])
+async def test_nested_different_passwords_resume_same_tree_without_rescanning(tmp_path, coalesce):
     inner = tmp_path / "inner.zip"
     _zip(inner, {"payload.txt": b"https://password.example/file"}, "inner-test-secret")
     outer = tmp_path / "outer.zip"
@@ -197,7 +201,11 @@ async def test_nested_different_passwords_resume_same_tree_without_rescanning(tm
     manifest = AnalysisManifest.for_local_file(outer)
     counter = CountingStage()
     first = await _runner(
-        tmp_path, manifest, counter=counter, passwords={manifest.root_job_id: "outer-test-secret"}
+        tmp_path,
+        manifest,
+        counter=counter,
+        passwords={manifest.root_job_id: "outer-test-secret"},
+        coalesce_skipped_reports=coalesce,
     ).run()
     waiting = next(node for node in first["artifacts"] if node["status"] == "password_required")
     assert waiting["depth"] == 1
@@ -210,6 +218,7 @@ async def test_nested_different_passwords_resume_same_tree_without_rescanning(tm
         manifest,
         counter=counter,
         passwords={waiting["artifact_id"]: "incorrect-test-secret"},
+        coalesce_skipped_reports=coalesce,
     ).run(resume=True)
     assert (
         next(node for node in wrong["artifacts"] if node["artifact_id"] == waiting["artifact_id"])[
@@ -219,7 +228,11 @@ async def test_nested_different_passwords_resume_same_tree_without_rescanning(tm
     )
     assert len(counter.calls) == 2
     final = await _runner(
-        tmp_path, manifest, counter=counter, passwords={waiting["artifact_id"]: "inner-test-secret"}
+        tmp_path,
+        manifest,
+        counter=counter,
+        passwords={waiting["artifact_id"]: "inner-test-secret"},
+        coalesce_skipped_reports=coalesce,
     ).run(resume=True)
     assert len(counter.calls) == 3
     assert final["report_complete"] is True
@@ -234,7 +247,8 @@ async def test_nested_different_passwords_resume_same_tree_without_rescanning(tm
 
 
 @pytest.mark.asyncio
-async def test_each_stage_group_has_one_durable_checkpoint_before_publication(tmp_path):
+@pytest.mark.parametrize("coalesce", [False, True])
+async def test_each_stage_group_has_one_durable_checkpoint_before_publication(tmp_path, coalesce):
     source = tmp_path / "sample.txt"
     source.write_bytes(b"Hello world!\n")
     manifest = AnalysisManifest.for_local_file(source)
@@ -248,17 +262,77 @@ async def test_each_stage_group_has_one_durable_checkpoint_before_publication(tm
         assert stages == [item["stage_name"] for item in report["stages"]]
         published.append((root["status"], len(stages)))
 
-    runner = _runner(tmp_path, manifest, on_report=observe)
+    runner = _runner(tmp_path, manifest, on_report=observe, coalesce_skipped_reports=coalesce)
     with collect() as operations:
         final = await runner.run()
     # Three parallel stages, then format, archive and document analysis.
-    assert published == [("running", n) for n in (3, 4, 5, 6)] + [("done", 6)]
-    assert operations["report_put"]["count"] == final["report_revision"] == 5
+    groups = (3,) if coalesce else (3, 4, 5, 6)
+    assert published == [("running", n) for n in groups] + [("done", 6)]
+    assert operations["report_put"]["count"] == final["report_revision"] == len(published)
+    assert [row["status"] for row in final["stages"][3:]] == ["skipped"] * 3
     # Initial state, four groups, artifact completion and final report commit.
     assert operations["checkpoint_put"]["count"] == 7
     committed = await runner.result_store.read_json(runner.checkpoint_key)
     verify_state(committed, runner.checkpoint_secret)
     assert committed["report_revision"] == final["report_revision"]
+
+
+def test_only_exact_empty_skips_can_be_deferred():
+    now = datetime.now(timezone.utc)
+    skip = StageResult(
+        "archive-extract", "skipped", now, now, 0, {"reason": "Not an archive"}, []
+    )
+    assert _can_defer_publication(skip)
+    for change in (
+        {"status": "failed"},
+        {"status": "password_required"},
+        {"status": "ok"},
+        {"error": "limit exceeded"},
+        {"artifacts": ["child"]},
+        {"findings": {"reason": "unsupported"}},
+        {"findings": {**skip.findings, "evidence": ["child"]}},
+        {"tool_version": "1"},
+        {"rules_version": "2"},
+        {"stage_name": "future-stage"},
+    ):
+        assert not _can_defer_publication(replace(skip, **change))
+    disabled = build_empty_sandbox_result(provider="capev2", status="disabled")
+    sandbox = replace(skip, stage_name="sandbox", findings=disabled)
+    assert _can_defer_publication(sandbox)
+    for change in ({"executed": True}, {"status": "pending"}, {"errors": ["timeout"]}):
+        assert not _can_defer_publication(replace(sandbox, findings={**disabled, **change}))
+
+
+@pytest.mark.asyncio
+async def test_coalesced_checkpoint_resumes_with_first_fresh_group_visible(tmp_path):
+    source = tmp_path / "sample.txt"
+    source.write_bytes(b"Hello world!\n")
+    manifest = AnalysisManifest.for_local_file(source)
+    counter = CountingStage()
+    first = _runner(tmp_path, manifest, counter=counter, coalesce_skipped_reports=True)
+    first.sequential_stages[1].execute = AsyncMock(side_effect=asyncio.CancelledError)
+    with pytest.raises(asyncio.CancelledError):
+        await first.run()
+    saved = await first.result_store.read_json(first.checkpoint_key)
+    verify_state(saved, first.checkpoint_secret)
+    assert len(saved["artifacts"][manifest.root_job_id]["stage_results"]) == 5
+    first.checkpoint_path.unlink()
+    source.unlink()
+    published = AsyncMock()
+    started = AsyncMock()
+    resumed = _runner(
+        tmp_path,
+        manifest,
+        counter=counter,
+        on_report=published,
+        on_stage_start=started,
+        coalesce_skipped_reports=True,
+    )
+    final = await resumed.run(resume=True)
+    started.assert_awaited_once()
+    assert len(counter.calls) == 1
+    assert [len(call.args[0]["stages"]) for call in published.await_args_list] == [6, 6]
+    assert final["report_complete"] and final["job_status"] == "done"
 
 
 @pytest.mark.asyncio

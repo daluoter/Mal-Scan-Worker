@@ -11,6 +11,34 @@ function nonnegativeInteger(value: unknown): value is number {
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
+export interface UploadClick { rootId: string; clickedAt: number }
+interface ReportNavigation extends UploadClick { dispatchId: string }
+
+function initialDispatch(timing: JobStatus['timing']) {
+    return timing?.schema_version === 1 && timing.dispatch_sequence === 1
+        && typeof timing.dispatch_id === 'string' && UUID.test(timing.dispatch_id) ? timing.dispatch_id : undefined
+}
+
+export function reportNavigation(click: UploadClick | undefined, jobId: string, status: JobStatus): ReportNavigation | undefined {
+    const dispatchId = initialDispatch(status.timing)
+    if (!click || !UUID.test(jobId) || click.rootId !== jobId || status.job_id !== jobId || status.parent_job_id
+        || status.status !== 'done' || status.dispatch_uncertain || !status.report_available
+        || status.total_password_submissions !== 0 || !dispatchId) return undefined
+    return { rootId: jobId, clickedAt: click.clickedAt, dispatchId }
+}
+
+export function reportReadyTiming(navigation: ReportNavigation | null, jobId: string, report: Report): Report['client_result_timing'] {
+    const dispatchId = initialDispatch(report.timing)
+    if (!navigation || navigation.rootId !== jobId || report.job_id !== jobId || report.parent_job_id
+        || report.job_status !== 'done' || report.report_complete !== true || report.execution_active !== false
+        || report.requires_reconciliation || report.total_password_submissions !== 0 || (report.pending_descendants ?? 0) > 0
+        || !dispatchId || dispatchId !== navigation.dispatchId
+        || !Number.isFinite(navigation.clickedAt) || navigation.clickedAt < 0) return undefined
+    const elapsed = Math.round(performance.now() - navigation.clickedAt)
+    if (!Number.isSafeInteger(elapsed) || elapsed <= 0) return undefined
+    return { dispatch_id: dispatchId, click_to_report_ready_ms: elapsed }
+}
+
 export class CloudTransport {
     private reports = new Map<string, Report>()
     private passwordSnapshots = new Map<string, string>()
@@ -161,7 +189,8 @@ export class CloudTransport {
     private async rootStatus(ownership: Ownership, trackPoll = false): Promise<JobStatus> {
         const started = performance.now()
         const root = await this.request<JobStatus>(`/api/v1/jobs/${ownership.rootId}`, { headers: this.headers(ownership) })
-        if (trackPoll && root.job_id === ownership.rootId && !root.parent_job_id) {
+        if (root.job_id !== ownership.rootId || root.parent_job_id) throw new Error('Demo 狀態工作 ID 不符。')
+        if (trackPoll) {
             this.recordPoll(root, started, performance.now())
         }
         this.register(ownership, root.password_required_artifacts ?? [])
@@ -172,7 +201,7 @@ export class CloudTransport {
         const { control_status, ...report } = await this.request<Report & { control_status?: Omit<JobStatus, 'timing'> }>(
             `/api/v1/reports/${ownership.rootId}`, { headers: this.headers(ownership) })
         if (report.job_id !== ownership.rootId) throw new Error('Demo 報告工作 ID 不符。')
-        if (control_status && control_status.job_id !== ownership.rootId) throw new Error('Demo 報告狀態的工作 ID 不符。')
+        if (control_status && (control_status.job_id !== ownership.rootId || control_status.parent_job_id)) throw new Error('Demo 報告狀態的工作 ID 不符。')
         const root = control_status ? { ...control_status, timing: report.timing }
             : legacyStatus ?? await this.rootStatus(ownership)
         this.reports.set(ownership.rootId, report)
@@ -200,6 +229,7 @@ export class CloudTransport {
         report.report_complete = root.status === 'done' && report.report_complete === true
         if (jobId === ownership.rootId) return {
             ...report,
+            client_result_timing: undefined, // Only the rendered page can supply this observation.
             client_upload_timing: this.clientUploadTiming(ownership.rootId),
             client_poll_timing: this.pollHistory(ownership.rootId, report.timing)?.summary,
         }
@@ -221,6 +251,7 @@ export class CloudTransport {
         const pending = report.child_jobs.filter((child) => child.job_id !== jobId && ids.has(child.job_id) && ['queued', 'running', 'password_required'].includes(child.status)).length
         const status = this.childStatus(root, report, jobId)
         return { ...artifact.report, job_id: jobId, parent_job_id: ownership.rootId,
+            client_result_timing: undefined,
             report_schema_version: report.report_schema_version,
             job_status: status, report_complete: status === 'done' && pending === 0,
             pending_descendants: pending,

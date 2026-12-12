@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
+import { useParams, Link, useLocation, useNavigationType } from 'react-router-dom'
 import { apiClient, JobStatus, Report } from '../api/client'
+import { reportReadyTiming } from '../api/cloudTransport'
 import { jobStatusLabel } from '../constants/status'
 import FormatEvidencePanel from '../components/report/FormatEvidencePanel'
 import ArchiveExtractionPanel from '../components/report/ArchiveExtractionPanel'
@@ -25,6 +26,17 @@ export default function ReportPage() {
     const [waitingStatus, setWaitingStatus] = useState<JobStatus | null>(null)
     const [copiedHash, setCopiedHash] = useState(false)
     const [refreshKey, setRefreshKey] = useState(0)
+
+    const location = useLocation()
+    const navigationType = useNavigationType()
+    const ready = useRef<Report['client_result_timing']>()
+
+    // Capture the DOM commit of the completed report. Downloads reuse this observation.
+    useLayoutEffect(() => {
+        ready.current = apiClient.isCloudDemo() && navigationType === 'PUSH' && jobId && report
+            ? reportReadyTiming(location.state, jobId, report)
+            : undefined
+    }, [location.state, navigationType, jobId, report])
 
     useEffect(() => { setReport(null) }, [jobId])
 
@@ -149,7 +161,8 @@ export default function ReportPage() {
     const iocCompleted = stageCompleted(report, 'ioc-extract')
     const yaraCompleted = stageCompleted(report, 'yara')
     const downloadReport = () => {
-        const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
+        const download = ready.current ? { ...report, client_result_timing: ready.current } : report
+        const url = URL.createObjectURL(new Blob([JSON.stringify(download, null, 2)], { type: 'application/json' }))
         const anchor = document.createElement('a')
         anchor.href = url
         anchor.download = `malscan-report-${report.job_id.replace(/[^a-zA-Z0-9-]/g, '_')}.json`

@@ -93,6 +93,7 @@ async def test_cloud_controls_are_consumed_and_reports_are_immutable(tmp_path, m
         def __init__(self, **kwargs):
             calls.append(kwargs)
             self.callback = kwargs["on_report"]
+            assert kwargs["coalesce_skipped_reports"] is True
 
         async def run(self, *, resume):
             assert resume is False

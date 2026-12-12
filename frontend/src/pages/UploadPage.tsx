@@ -60,8 +60,10 @@ export default function UploadPage() {
         }
     }, [handleFile])
 
-    const handleUpload = async () => {
+    const handleUpload = async (event: React.MouseEvent<HTMLButtonElement>) => {
         if (!file) return
+        // Include hashing, the upload ticket and the raw POST in the same browser interval.
+        const clickedAt = event.timeStamp
 
         setIsUploading(true)
         setError(null)
@@ -72,7 +74,9 @@ export default function UploadPage() {
             navigate(`/jobs/${result.job_id}`, {
                 state: {
                     fileName: file.name,
-                    fileSize: file.size
+                    fileSize: file.size,
+                    ...(CLOUD_DEMO && !result.dispatch_uncertain
+                        ? { uploadClick: { rootId: result.job_id, clickedAt } } : {}),
                 }
             })
         } catch (err) {

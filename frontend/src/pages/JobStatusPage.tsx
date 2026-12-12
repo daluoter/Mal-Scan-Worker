@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
-import { useParams, useNavigate, Link, useLocation } from 'react-router-dom'
+import { useParams, useNavigate, Link, useLocation, useNavigationType } from 'react-router-dom'
 import { apiClient, JobStatus } from '../api/client'
+import { reportNavigation, type UploadClick } from '../api/cloudTransport'
 import PasswordForm from '../components/PasswordForm'
 import { jobNeedsPassword } from '../components/report/reportState'
 import { STATUS_COLORS, jobStatusLabel } from '../constants/status'
@@ -9,6 +10,7 @@ import { localizeStage } from '../components/report/reportText'
 interface LocationState {
     fileName?: string
     fileSize?: number
+    uploadClick?: UploadClick
 }
 
 export default function JobStatusPage() {
@@ -16,6 +18,9 @@ export default function JobStatusPage() {
     const navigate = useNavigate()
     const location = useLocation()
     const fileInfo = (location.state as LocationState) || {}
+    // Reopening a history entry or refreshing it cannot start a new click measurement.
+    const navigationType = useNavigationType()
+    const click = apiClient.isCloudDemo() && navigationType === 'PUSH' ? fileInfo.uploadClick : undefined
     const [job, setJob] = useState<JobStatus | null>(null)
     const [error, setError] = useState<string | null>(null)
     const [passwordSubmitError, setPasswordSubmitError] = useState<string | null>(null)
@@ -39,7 +44,7 @@ export default function JobStatusPage() {
             setError(null)
             if (data.status === 'done') {
                 es?.close()
-                navigate(`/reports/${jobId}`)
+                navigate(`/reports/${jobId}`, { state: reportNavigation(click, jobId, data) })
             } else if (data.status === 'failed' && !data.dispatch_uncertain) {
                 es?.close()
             }
@@ -82,7 +87,7 @@ export default function JobStatusPage() {
             if (fallbackTimer) clearTimeout(fallbackTimer)
             es?.close()
         }
-    }, [jobId, navigate, refreshKey])
+    }, [jobId, navigate, refreshKey, click])
 
     useEffect(() => {
         if (!job) return
