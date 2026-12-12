@@ -1,0 +1,289 @@
+{
+  "schema_version": 1,
+  "checklist_id": "UX-03",
+  "checklist_status": "completed_for_two_production_measurements",
+  "observed_date_taipei": "2026-12-12",
+  "application_commit": "7855035c0ec8c8e587159086681864d50cc24e9e",
+  "scope": "Two sequential production uploads of the same file. This record does not establish repeatable end-to-end savings, billed cost or physical deletion.",
+  "verification": {
+    "operator_ux03_verified": true,
+    "operator_summary_sha256": "c1da888da2e44534dc6df7f14b2f918fb43cff37340a9bd2ef3d0f80486bd980",
+    "recomputed_samples_match_summary": true,
+    "method": "Recomputed both samples using check_sample and check_bottlenecks with the inventory Ready Job image. Compared each root, dispatch, execution, engine result, browser trace and all reported measurements. Release pin matches the operator summary. Original migration.json and gcp-image were not supplied for independent release revalidation."
+  },
+  "input": {
+    "filename": "ux03-local.txt",
+    "size_bytes": 13,
+    "sha256": "0ba904eae8773b70c75333db4de2f3ac45a8ad4ddba1b242f0b3cfc199391dd8"
+  },
+  "web": {
+    "production_assets_match_local_build_sha256": {
+      "index--wyJiuzY.css": "bd6f31b6074c7c611b926dde1e03b75eced3d3d9910f87dcdb71368dff9e5696",
+      "index-CzrIYYpS.js": "c5b692e5da2664107ad1111ef272242494db55c1409ca1936ea5de519b610432"
+    },
+    "control_health": "ok",
+    "screenshots": 14,
+    "ui_observations_matching_latest_poll": 8,
+    "console_errors": 0,
+    "per_run": {
+      "upload_ticket_requests": 1,
+      "file_upload_requests": 1,
+      "auto_navigated_to_report": true,
+      "percent_shown_on_job_page": false,
+      "all_status_polls_http_200": true,
+      "dispatch_uncertain": false
+    }
+  },
+  "gcp": {
+    "collection_complete": true,
+    "broader_operations_acceptance_complete": false,
+    "build_status": "SUCCESS",
+    "matching_build_registry_job_and_execution_digest": "sha256:8b163d52ba0521d3c25e777389b33b4a2566359230aa696d91e71a85881e3225",
+    "job_ready": true,
+    "vcpu": 2,
+    "memory_gib": 4,
+    "successful_linked_executions_per_root": 1,
+    "distinct_observed_executions": 2,
+    "proves_no_extra_execution": false,
+    "resource_envelope_method": "Each execution start_time to completion_time times its resource limits. Includes platform waiting and is not billed usage."
+  },
+  "both_reports": {
+    "status": "done",
+    "report_complete": true,
+    "static": "complete",
+    "batch": "complete",
+    "score": 0,
+    "verdict": "clean",
+    "clamav": "ok",
+    "clamav_database_version": "28209",
+    "yara": "ok",
+    "yara_rules_sha256": "52cc7df2f9732941bce0f079bb70b36f01f04008b0a458398ef3ee58679a7dcc",
+    "dispatch_sequence": 1,
+    "inferred_worker_puts_including_terminal": 31
+  },
+  "first_observed_done_to_next_server_upload_ms": 5045,
+  "first_browser_report_ready_to_next_click_ms": 4391,
+  "samples": [
+    {
+      "order": 1,
+      "post_upload_to_terminal_status_ms": 89638,
+      "intervals_ms": {
+        "server_upload": 1671,
+        "prepare_dispatch": 962,
+        "dispatch_request": 1896,
+        "dispatch_accepted_to_worker_entry": 43486,
+        "worker_entry_to_first_stage": 6858,
+        "scan_to_final_report_start": 32187,
+        "final_report_save": 3720,
+        "saved_to_terminal_status_publish": 529,
+        "status_publish_to_control_observation": 2849
+      },
+      "browser_upload_round_trip_ms": 4667,
+      "cloud_created_to_started_s": 37.473093,
+      "cloud_resources_to_started_s": 25.458639,
+      "worker_profile": {
+        "worker_peak_rss_kib": 151004,
+        "child_peak_rss_kib": 986336,
+        "startup_import_ms": 5696.988,
+        "operations": {
+          "pipeline_import": {
+            "count": 1,
+            "total_ms": 1572.606
+          },
+          "yara_compile": {
+            "count": 6,
+            "total_ms": 43.662
+          },
+          "clamav_cli": {
+            "count": 1,
+            "total_ms": 14513.405
+          },
+          "clamav_startup": {
+            "count": 1,
+            "total_ms": 13513.415
+          },
+          "clamav_version": {
+            "count": 1,
+            "total_ms": 6.942
+          },
+          "source_fetch": {
+            "count": 1,
+            "total_ms": 187.237
+          },
+          "artifact_fetch": {
+            "count": 1,
+            "total_ms": 393.355
+          },
+          "artifact_put": {
+            "count": 1,
+            "total_ms": 994.165
+          },
+          "checkpoint_put": {
+            "count": 8,
+            "total_ms": 6806.039
+          },
+          "report_put": {
+            "count": 6,
+            "total_ms": 4780.231
+          },
+          "revision_put": {
+            "count": 6,
+            "total_ms": 4572.819
+          },
+          "status_put": {
+            "count": 9,
+            "total_ms": 7273.599
+          }
+        }
+      },
+      "client_poll_timing": {
+        "poll_count": 29,
+        "total_round_trip_ms": 5729,
+        "terminal_round_trip_ms": 342,
+        "terminal_poll_gap_ms": 3000
+      },
+      "cloud_created_to_completion_s": 90.51816,
+      "browser_click_to_report_ms": 95086,
+      "browser_observed_minus_server_updated_at_ms_range": [
+        8009,
+        8030
+      ],
+      "polls_by_phase": {
+        "waiting_for_worker": 15,
+        "preparing": 2,
+        "analyzing": 9,
+        "saving_report": 2,
+        "done": 1
+      },
+      "report_revision": 6,
+      "report_analysis_ms": 28329,
+      "clamav_stage_ms": 14537,
+      "measured_preterminal_puts": 30,
+      "measured_preterminal_put_ms": 24426.853,
+      "cloud_start_to_completion_s": 72.116725,
+      "resource_envelope": {
+        "vcpu_seconds": 144.23345,
+        "gib_seconds": 288.4669
+      },
+      "retention_expires_at": "2026-12-13T11:17:44.791Z"
+    },
+    {
+      "order": 2,
+      "post_upload_to_terminal_status_ms": 82211,
+      "intervals_ms": {
+        "server_upload": 1415,
+        "prepare_dispatch": 1611,
+        "dispatch_request": 606,
+        "dispatch_accepted_to_worker_entry": 34624,
+        "worker_entry_to_first_stage": 5533,
+        "scan_to_final_report_start": 34913,
+        "final_report_save": 3955,
+        "saved_to_terminal_status_publish": 969,
+        "status_publish_to_control_observation": 3149
+      },
+      "browser_upload_round_trip_ms": 3732,
+      "cloud_created_to_started_s": 28.76681,
+      "cloud_resources_to_started_s": 27.847698,
+      "worker_profile": {
+        "worker_peak_rss_kib": 150764,
+        "child_peak_rss_kib": 986344,
+        "startup_import_ms": 5533.008,
+        "operations": {
+          "pipeline_import": {
+            "count": 1,
+            "total_ms": 1480.064
+          },
+          "yara_compile": {
+            "count": 6,
+            "total_ms": 41.09
+          },
+          "clamav_cli": {
+            "count": 1,
+            "total_ms": 15805.805
+          },
+          "clamav_startup": {
+            "count": 1,
+            "total_ms": 14753.65
+          },
+          "clamav_version": {
+            "count": 1,
+            "total_ms": 5.669
+          },
+          "source_fetch": {
+            "count": 1,
+            "total_ms": 181.89
+          },
+          "artifact_fetch": {
+            "count": 1,
+            "total_ms": 400.948
+          },
+          "artifact_put": {
+            "count": 1,
+            "total_ms": 725.807
+          },
+          "checkpoint_put": {
+            "count": 8,
+            "total_ms": 6298.194
+          },
+          "report_put": {
+            "count": 6,
+            "total_ms": 5159.825
+          },
+          "revision_put": {
+            "count": 6,
+            "total_ms": 5685.553
+          },
+          "status_put": {
+            "count": 9,
+            "total_ms": 7295.259
+          }
+        }
+      },
+      "client_poll_timing": {
+        "poll_count": 27,
+        "total_round_trip_ms": 5261,
+        "terminal_round_trip_ms": 337,
+        "terminal_poll_gap_ms": 3000
+      },
+      "cloud_created_to_completion_s": 84.286372,
+      "browser_click_to_report_ms": 87519,
+      "browser_observed_minus_server_updated_at_ms_range": [
+        8009,
+        8024
+      ],
+      "polls_by_phase": {
+        "waiting_for_worker": 12,
+        "preparing": 1,
+        "analyzing": 11,
+        "saving_report": 2,
+        "done": 1
+      },
+      "report_revision": 6,
+      "report_analysis_ms": 30974,
+      "clamav_stage_ms": 15817,
+      "measured_preterminal_puts": 30,
+      "measured_preterminal_put_ms": 25164.638,
+      "cloud_start_to_completion_s": 74.055131,
+      "resource_envelope": {
+        "vcpu_seconds": 148.110262,
+        "gib_seconds": 296.220524
+      },
+      "retention_expires_at": "2026-12-13T11:19:24.009Z"
+    }
+  ],
+  "ux02_reference": {
+    "same_input": true,
+    "cloud_start_to_completion_s": 66.485452,
+    "resource_envelope": {
+      "vcpu_seconds": 132.970904,
+      "gib_seconds": 265.941808
+    },
+    "database_version": "28208",
+    "worker_rss_kib": null
+  },
+  "followup": {
+    "P0-14": "Actual Google Cloud billing and credits unverified.",
+    "P0-15": "Cloudflare metered usage and charges unverified. Worker operation counts exclude SDK retries and control-plane requests.",
+    "P0-18": "Use first and next private browser records in sample order for post-expiry access and object checks. Both pending."
+  }
+}
