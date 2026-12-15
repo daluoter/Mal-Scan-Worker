@@ -1,0 +1,27 @@
+# Opt-in isolated project only. Submit the public, committed subset via lab.py.
+steps:
+  - id: cloud-job
+    name: gcr.io/cloud-builders/docker
+    env: ['DOCKER_BUILDKIT=1']
+    args: ['build', '--target=cloud-job', '--build-arg=SIGNATURE_REFRESH=$_RELEASE',
+           '-f', 'worker/Dockerfile', '-t', 'ux04d:local', '.']
+  - id: fixed-input-runner
+    name: gcr.io/cloud-builders/docker
+    env: ['DOCKER_BUILDKIT=1']
+    args: ['build', '-f', 'deployment/ux04e/Dockerfile', '-t',
+           'us-central1-docker.pkg.dev/$PROJECT_ID/ux04e/runner:$_RELEASE', 'deployment']
+  - id: engine-controls
+    name: gcr.io/cloud-builders/docker
+    args: ['run', '--rm', '--network=none', '--read-only', '--tmpfs=/tmp:rw,size=128m',
+           '--entrypoint=python', 'us-central1-docker.pkg.dev/$PROJECT_ID/ux04e/runner:$_RELEASE',
+           '-m', 'malscan_worker.runtime.engine_controls']
+  - id: offline-pipeline
+    name: gcr.io/cloud-builders/docker
+    args: ['run', '--rm', '--network=none', '--read-only', '--tmpfs=/tmp:rw,size=128m',
+           '-e', 'CLOUD_RUN_JOB=ux04e-job-0000000000000000',
+           'us-central1-docker.pkg.dev/$PROJECT_ID/ux04e/runner:$_RELEASE']
+images:
+  - us-central1-docker.pkg.dev/$PROJECT_ID/ux04e/runner:$_RELEASE
+timeout: 1200s
+options:
+  logging: CLOUD_LOGGING_ONLY

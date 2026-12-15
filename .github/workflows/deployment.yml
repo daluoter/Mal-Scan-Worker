@@ -39,6 +39,9 @@ jobs:
       - name: Test maintenance, scheduled updates, provisioning, and retention
         run: python3 -m unittest discover -s deployment/cloud-run -p 'test_*.py' -v
 
+      - name: Test the isolated UX-04E experiment without cloud access
+        run: python3 -m unittest discover -s deployment/ux04e -p 'test_*.py' -v
+
       - name: Verify the actual pinned controller runtime
         run: |
           python3 - <<'PY_RUNTIME'

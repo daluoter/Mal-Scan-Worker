@@ -1,0 +1,166 @@
+{
+  "scope": "ux04e_local_docker_offline",
+  "cloud_run_executed": false,
+  "local_image_id": "sha256:1b9e711cbdfc02cf317e67af3994d2d40c29ebb670cbfaa0b5c7e28414ae138a",
+  "local_image_bytes": 586079423,
+  "wrapper_input_sha256": {
+    "ux04e/Dockerfile": "7077b6a28e8977fca38f9445a37bdf85b2c4f4234b6613c72a614b59672c6a53",
+    "ux04e/runner.py": "4d6000c093e313b49b5a7112d933b034e7315414148cc3a8a3762e788f3412e0",
+    "ux04e/results.py": "98899cd9d680b9752804d3c51110f103e42472daa672169dff48601aa21fc5f9",
+    "ux04e/scan.py": "475363e714fd600fac8d3d5b34b3492cb34a38d26c66603bb8e46fd1eb16f1a9",
+    "acceptance/benchmark-ux04.py": "ec810d5a435a783d512274d132cc21a808d3ec6e9daa688829d3905835ecd807"
+  },
+  "vfs_flattened_stages": [
+    "cloud-runtime",
+    "cloud-job"
+  ],
+  "wrapper_sources_checked_inside_container": true,
+  "all_five_build_input_hashes_checked": true,
+  "uid": 10001,
+  "network": "none",
+  "read_only_root": true,
+  "tmpfs_mib": 128,
+  "timing_scope": "Local Docker handler_us measures the wrapper's fixed scan. Loopback POST duration additionally includes HTTP handling. Excludes Docker launch, Cloud Run startup, remote storage, and client UI.",
+  "controls": {
+    "checked_at": "2026-12-15T11:12:13.327769+00:00",
+    "clamav_version": "ClamAV 1.4.6/28212/Tue Dec 15 06:27:45 2026",
+    "cloud_run_executed": false,
+    "controls": {
+      "clamav_clean": true,
+      "clamav_eicar_detected": true,
+      "yara_clean": true,
+      "yara_eicar_detected": true
+    },
+    "module_sha256": "b9dd37b91cb90c519a56dd9edfd68965e6c16437edf6a17caed902d2fa3ad025",
+    "scope": "offline_engine_controls",
+    "signed_databases": [
+      {
+        "age_seconds": 31406008,
+        "created_at_epoch": 1765927102,
+        "name": "main.cvd",
+        "signature_verified": true,
+        "signatures": 3287027,
+        "version": 63
+      },
+      {
+        "age_seconds": 17045,
+        "created_at_epoch": 1797316065,
+        "name": "daily.cvd",
+        "signature_verified": true,
+        "signatures": 355834,
+        "version": 28212
+      },
+      {
+        "age_seconds": 39739351,
+        "created_at_epoch": 1757593759,
+        "name": "bytecode.cvd",
+        "signature_verified": true,
+        "signatures": 80,
+        "version": 339
+      }
+    ],
+    "success": true,
+    "uid": 10001,
+    "yara_rules_sha256": "52cc7df2f9732941bce0f079bb70b36f01f04008b0a458398ef3ee58679a7dcc",
+    "yara_version": "4.5.4"
+  },
+  "independent_job_containers": true,
+  "job": [
+    {
+      "scope": "ux04e_fixed_scan",
+      "success": true,
+      "ordinal": 1,
+      "age_ms": 0,
+      "handler_us": 12452626,
+      "workspace_clean": true,
+      "scan": {
+        "stages": 9,
+        "checkpoints": 8,
+        "puts": 19,
+        "revisions": 2,
+        "clamav": "ClamAV 1.4.6/28212/Tue Dec 15 06:27:45 2026",
+        "yara": "4.5.4",
+        "yara_rules_sha256": "52cc7df2f9732941bce0f079bb70b36f01f04008b0a458398ef3ee58679a7dcc",
+        "worker_us": 12162751,
+        "startup_import_us": 569797,
+        "pipeline_import_us": 190273,
+        "clamav_startup_us": 10083634,
+        "peak_rss_kib": 988048
+      }
+    },
+    {
+      "scope": "ux04e_fixed_scan",
+      "success": true,
+      "ordinal": 1,
+      "age_ms": 0,
+      "handler_us": 17044697,
+      "workspace_clean": true,
+      "scan": {
+        "stages": 9,
+        "checkpoints": 8,
+        "puts": 19,
+        "revisions": 2,
+        "clamav": "ClamAV 1.4.6/28212/Tue Dec 15 06:27:45 2026",
+        "yara": "4.5.4",
+        "yara_rules_sha256": "52cc7df2f9732941bce0f079bb70b36f01f04008b0a458398ef3ee58679a7dcc",
+        "worker_us": 16618232,
+        "startup_import_us": 571899,
+        "pipeline_import_us": 152853,
+        "clamav_startup_us": 14404194,
+        "peak_rss_kib": 988112
+      }
+    }
+  ],
+  "same_service_instance": true,
+  "unique_trials": 4,
+  "service_rejected_nonempty_body_and_query": true,
+  "no_service_container_logs": true,
+  "service": [
+    {
+      "loopback_elapsed_ms": 12597.218,
+      "scope": "ux04e_fixed_scan",
+      "success": true,
+      "ordinal": 1,
+      "age_ms": 237,
+      "handler_us": 12589620,
+      "workspace_clean": true,
+      "scan": {
+        "stages": 9,
+        "checkpoints": 8,
+        "puts": 19,
+        "revisions": 2,
+        "clamav": "ClamAV 1.4.6/28212/Tue Dec 15 06:27:45 2026",
+        "yara": "4.5.4",
+        "yara_rules_sha256": "52cc7df2f9732941bce0f079bb70b36f01f04008b0a458398ef3ee58679a7dcc",
+        "worker_us": 12309519,
+        "startup_import_us": 947649,
+        "pipeline_import_us": 305020,
+        "clamav_startup_us": 9613973,
+        "peak_rss_kib": 988452
+      }
+    },
+    {
+      "loopback_elapsed_ms": 12174.711,
+      "scope": "ux04e_fixed_scan",
+      "success": true,
+      "ordinal": 2,
+      "age_ms": 12839,
+      "handler_us": 12171352,
+      "workspace_clean": true,
+      "scan": {
+        "stages": 9,
+        "checkpoints": 8,
+        "puts": 19,
+        "revisions": 2,
+        "clamav": "ClamAV 1.4.6/28212/Tue Dec 15 06:27:45 2026",
+        "yara": "4.5.4",
+        "yara_rules_sha256": "52cc7df2f9732941bce0f079bb70b36f01f04008b0a458398ef3ee58679a7dcc",
+        "worker_us": 11934968,
+        "startup_import_us": 614055,
+        "pipeline_import_us": 143690,
+        "clamav_startup_us": 9731095,
+        "peak_rss_kib": 988268
+      }
+    }
+  ]
+}

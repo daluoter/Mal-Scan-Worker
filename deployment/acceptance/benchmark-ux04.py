@@ -235,8 +235,18 @@ def verify(events, manifest, dispatch, key):
     return fixed, metrics, operations
 
 
-def iteration(tree, args):
-    root, attempt, dispatch = (str(uuid4()) for _ in range(3))
+def iteration(
+    tree,
+    args,
+    *,
+    root_id=None,
+    pythonpath=None,
+    yara_rules_path=None,
+    max_database_age_seconds=None,
+):
+    """Run one checkout, or the installed image in its per-request working directory."""
+    root = str(uuid4()) if root_id is None else root_id
+    attempt, dispatch = str(uuid4()), str(uuid4())
     manifest_key = f"manifests/{root}/{attempt}.json"
     source_key = f"uploads/{root}/source"
     status_key = f"statuses/{root}/{dispatch}.json"
@@ -270,7 +280,8 @@ def iteration(tree, args):
     }
     key = secrets.token_bytes(32)
     sealed = {"payload": compact(control).decode(), "hmac_sha256": mac(key, compact(control))}
-    with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(
+    parent = Path.cwd() if tree is None else None
+    with tempfile.TemporaryDirectory(dir=parent) as tmp, ThreadingHTTPServer(
         ("127.0.0.1", 0), LocalS3
     ) as server:
         directory = Path(tmp)
@@ -289,7 +300,7 @@ def iteration(tree, args):
         env = {
             "PATH": os.environ["PATH"],
             "HOME": tmp,
-            "PYTHONPATH": f"{tree}/worker/src:{tree}/backend/src",
+            "PYTHONPATH": pythonpath or f"{tree}/worker/src:{tree}/backend/src",
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONHASHSEED": "0",
             "LANG": "C.UTF-8",
@@ -297,7 +308,7 @@ def iteration(tree, args):
             "CLAMAV_MODE": "cli",
             "CLAMAV_CLI_PATH": str(args.clamscan),
             "CLAMAV_DATABASE_PATH": str(args.clamav_db),
-            "YARA_RULES_PATH": str(tree / "worker/rules"),
+            "YARA_RULES_PATH": str(yara_rules_path or tree / "worker/rules"),
             "MALSCAN_ROOT_JOB_ID": root,
             "MALSCAN_ATTEMPT_ID": attempt,
             "MALSCAN_DISPATCH_ID": dispatch,
@@ -314,6 +325,10 @@ def iteration(tree, args):
             "MALSCAN_REPORT_KEY": report_key,
             "MALSCAN_STATE_DIR": str(directory / "state"),
         }
+        if tree is None:
+            env["TMPDIR"] = tmp
+        if max_database_age_seconds is not None:
+            env["CLAMAV_MAX_DATABASE_AGE_SECONDS"] = str(max_database_age_seconds)
         if args.library_path:
             env["LD_LIBRARY_PATH"] = str(args.library_path)
         thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
