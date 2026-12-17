@@ -14,6 +14,11 @@ CRM = "https://cloudresourcemanager.googleapis.com/v1/projects/"
 IAM = "https://iam.googleapis.com/v1/projects/"
 LOGGING = "https://logging.googleapis.com/v2/entries:list"
 REGION = "us-central1"
+SHARED_PROJECT = "malscan-v2-poc"
+SHARED_NUMBER = "371636043543"  # See docs/build-source-expiry-readback.md
+_SHARED_ID = re.compile(rf"(?<![a-z0-9-])(?:{SHARED_PROJECT}|{SHARED_NUMBER})(?![a-z0-9-])")
+POLICY_QUERY = ":getIamPolicy?options.requestedPolicyVersion=3"
+POLICY_BODY = {"options": {"requestedPolicyVersion": 3}}
 GEN2 = "EXECUTION_ENVIRONMENT_GEN2"
 SUCCEEDED = "CONDITION_SUCCEEDED"
 LIMIT = 4 * 1024 * 1024
@@ -40,13 +45,25 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 def request(method, url, body=None):
+    """Dedicated projects only. Shared-project requests require a bound Lab."""
+    path = url.partition("?")[0]
+    _require(
+        "%" not in path
+        and not re.search(r"/\.{1,2}(?:/|$)", path)
+        and not _SHARED_ID.search(url)
+        and (url != LOGGING or not _SHARED_ID.search(json.dumps(body))),
+        "invalid lab API endpoint",
+    )
+    return _send(method, url, body)
+
+
+def _send(method, url, body=None):
     """Keep the access token on Google API origins and provider details out of errors."""
     _require(
         method in ("GET", "POST", "DELETE")
         and (url.startswith((RUN + "projects/", CRM, IAM)) or url == LOGGING)
         and re.fullmatch(r"[!-~]+", url)
-        and "#" not in url
-        and not re.search(r"/projects/malscan-v2-poc(?:[/:?]|$)", url),
+        and "#" not in url,
         "invalid lab API endpoint",
     )
     try:
@@ -92,12 +109,16 @@ def _pause(deadline):
     time.sleep(3)
 
 
+def _initial_generation(value):
+    return (
+        str(value.get("generation")) == "1"
+        and value.get("observedGeneration") == value["generation"]
+    )
+
+
 def _ready(value, revision=False):
     _require(
-        not value.get("reconciling")
-        and not value.get("deleteTime")
-        and value.get("generation") in ("1", 1)
-        and value.get("observedGeneration") == value["generation"],
+        not value.get("reconciling") and not value.get("deleteTime") and _initial_generation(value),
         "resource changed or still reconciling",
     )
     conditions = value.get("conditions", []) if revision else [value.get("terminalCondition", {})]
@@ -110,11 +131,11 @@ def _ready(value, revision=False):
 class Lab:
     """Precreated project, runner identity and immutable image. Never changes IAM."""
 
-    def __init__(self, project, image, run_id):
+    def __init__(self, project, image, run_id, *, same_project=False):
         _require(
             isinstance(project, str)
             and re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", project)
-            and project != "malscan-v2-poc",
+            and same_project is (project == SHARED_PROJECT),
             "invalid lab project",
         )
         prefix = f"{REGION}-docker.pkg.dev/{project}/ux04e/runner@sha256:"
@@ -126,30 +147,113 @@ class Lab:
             isinstance(run_id, str) and re.fullmatch(r"[0-9a-f]{16}", run_id), "invalid run ID"
         )
         self.project, self.image, self.run_id = project, image, run_id
+        self.same_project = same_project
         self.account = f"ux04e-runner@{project}.iam.gserviceaccount.com"
         self.parent = f"projects/{project}/locations/{REGION}"
+        self._runner_url = f"{IAM}{project}/serviceAccounts/{self.account}"
+        self._policy_url = f"{CRM}{project}:getIamPolicy"
         self._uids = {}
+        self._job_verified = False
+        self._operation_url = self._execution = self._revision_url = None
 
     def name(self, mode):
-        _require(mode in ("job", "zero", "warm"), "invalid lab mode")
+        _require(
+            mode in ("job", "zero") or (mode == "warm" and not self.same_project),
+            "invalid lab mode",
+        )
         return f"ux04e-{mode}-{self.run_id}"
 
     def _resource(self, mode):
         kind = "jobs" if mode == "job" else "services"
         return f"{self.parent}/{kind}/{self.name(mode)}"
 
+    def log_query(self, execution_name):
+        prefix = self._resource("job") + "/executions/" + self.name("job")
+        _require(
+            isinstance(execution_name, str)
+            and re.fullmatch(re.escape(prefix) + r"-[a-z0-9]+", execution_name),
+            "unexpected execution",
+        )
+        execution_id = execution_name.rsplit("/", 1)[1]
+        return {
+            "resourceNames": ["projects/" + self.project],
+            "filter": " AND ".join(
+                [
+                    'resource.type="cloud_run_job"',
+                    f'resource.labels.location="{REGION}"',
+                    f'resource.labels.job_name="{self.name("job")}"',
+                    f'labels."run.googleapis.com/execution_name"="{execution_id}"',
+                    'log_id("run.googleapis.com/stdout")',
+                    'jsonPayload.scope="ux04e_fixed_scan"',
+                ]
+            ),
+            "pageSize": 2,
+            "orderBy": "timestamp desc",
+        }
+
+    def _operation_name(self, op):
+        name = op.get("name")
+        _require(
+            isinstance(name, str)
+            and re.fullmatch(re.escape(self.parent) + r"/operations/[A-Za-z0-9_-]+", name),
+            "unexpected operation",
+        )
+        return name
+
+    def _track_run(self, op):
+        """Only poll this invocation, and read only its exact execution."""
+        name = self._operation_name(op)
+        self._operation_url = self._execution = None
+        if op.get("done") is not True:
+            self._operation_url = RUN + name
+        elif "error" not in op:
+            self._execution = op.get("response", {}).get("name")
+        return op
+
+    def request(self, method, url, body=None):
+        """Only exact reads and a verified, override-free Job invocation are public."""
+        if not self.same_project:
+            return request(method, url) if body is None else request(method, url, body)
+
+        job = RUN + self._resource("job")
+        service = RUN + self._resource("zero")
+        if method == "GET" and body is None:
+            if self._operation_url and url == self._operation_url:
+                op = _send(method, url)
+                _require(op.get("name") == url.removeprefix(RUN), "unexpected operation")
+                return self._track_run(op)
+            if url and url in (
+                self._runner_url,
+                job,
+                job + POLICY_QUERY,
+                service,
+                service + POLICY_QUERY,
+                self._revision_url,
+            ):
+                return _send(method, url)
+        if method == "POST":
+            if url == self._policy_url and body == POLICY_BODY:
+                return _send(method, url, POLICY_BODY)
+            if url == LOGGING and self._execution:
+                query = self.log_query(self._execution)
+                _require(body == query, "unexpected logging query")
+                return _send(method, url, query)
+            if url == job + ":run" and body == {} and self._job_verified:
+                self._job_verified = False
+                self._operation_url = self._execution = None
+                return self._track_run(_send(method, url, {}))
+        raise CloudError("invalid shared lab API request")
+
     def preflight(self):
         """Direct grants only. Operator must also check inherited and indirect access."""
-        account = request("GET", f"{IAM}{self.project}/serviceAccounts/{self.account}")
+        account = self.request("GET", self._runner_url)
         _require(
             account.get("email") == self.account
             and account.get("projectId") == self.project
-            and not account.get("disabled"),
+            and account.get("disabled", False) is False,
             "lab runner identity unavailable",
         )
-        policy = request(
-            "POST", f"{CRM}{self.project}:getIamPolicy", {"options": {"requestedPolicyVersion": 3}}
-        )
+        policy = self.request("POST", self._policy_url, POLICY_BODY)
         forbidden = {
             "allUsers",
             "allAuthenticatedUsers",
@@ -157,18 +261,22 @@ class Lab:
             f"serviceAccount:{self.account}",
         }
         _require(
-            policy.get("etag") and isinstance(policy.get("bindings"), list),
+            isinstance(policy.get("etag"), str)
+            and policy["etag"]
+            and isinstance(policy.get("bindings"), list),
             "project IAM unavailable",
         )
         for binding in policy["bindings"]:
             members = binding.get("members") if isinstance(binding, dict) else None
             _require(
                 isinstance(members, list)
-                and all(isinstance(m, str) and m not in forbidden for m in members),
+                and members
+                and all(isinstance(m, str) and m and m not in forbidden for m in members),
                 "unsafe project IAM",
             )
 
     def _spec(self, mode):
+        self.name(mode)
         limits = {"cpu": "2", "memory": "4Gi"}
         resources = {"limits": limits}
         template = {
@@ -197,14 +305,13 @@ class Lab:
         }
 
     def _wait(self, op):
+        # Create/delete are private. Poll only the operation returned by that mutation.
         deadline = time.monotonic() + 360
-        name = op.get("name", "")
-        _require(
-            re.fullmatch(self.parent + r"/operations/[A-Za-z0-9_-]+", name), "unexpected operation"
-        )
+        name = self._operation_name(op)
+        send = _send if self.same_project else request
         while op.get("done") is not True:
             _pause(deadline)
-            op = request("GET", RUN + name)
+            op = send("GET", RUN + name)
             _require(op.get("name") == name, "unexpected operation")
         if "error" in op:
             if op["error"].get("code") == 6:  # gRPC ALREADY_EXISTS
@@ -212,21 +319,30 @@ class Lab:
             raise CloudError("Cloud Run operation failed")
         return op.get("response", {})
 
-    def create(self, mode):
+    def create(self, mode, *, on_created=None):
         resource = self._resource(mode)
         self.preflight()
         collection, name = resource.rsplit("/", 1)
         key = "jobId" if mode == "job" else "serviceId"
         # Only a successful POST can enter the cleanup path. Never adopt on collision.
-        op = request("POST", f"{RUN}{collection}?{key}={name}", self._spec(mode))
+        url = f"{RUN}{collection}?{key}={name}"
+        if self.same_project:
+            _require(mode not in self._uids, "lab resource already created")
+        send = _send if self.same_project else request
+        op = send("POST", url, self._spec(mode))
         try:
             created = self._wait(op)
             self._owned(mode, created)
             self._uids[mode] = created["uid"]
+            if on_created is not None:
+                on_created(created["uid"])
             return self.verify(mode)
         except _AlreadyExists:
             raise
         except BaseException:
+            if self.same_project and mode not in self._uids:
+                # An ambiguous create is never permission to adopt a namesake.
+                raise
             try:
                 self.delete(mode)
             except CloudError:
@@ -237,9 +353,11 @@ class Lab:
         labels = obj.get("labels", {})
         _require(
             obj.get("name") == self._resource(mode)
+            and isinstance(labels, dict)
             and labels.get("ux04e-owner") == self.run_id
             and labels.get("ux04e-mode") == mode
-            and obj.get("uid")
+            and isinstance(obj.get("uid"), str)
+            and obj["uid"]
             and obj["uid"] == self._uids.get(mode, obj["uid"]),
             "resource ownership mismatch",
         )
@@ -277,15 +395,7 @@ class Lab:
                 and scaling.get("maxInstanceCount") == 1
             )
 
-    def verify(self, mode):
-        resource = self._resource(mode)
-        self.preflight()
-        obj = request("GET", RUN + resource)
-        self._owned(mode, obj)
-        self._uids.setdefault(mode, obj["uid"])
-        _ready(obj)
-        policy = request("GET", RUN + resource + ":getIamPolicy?options.requestedPolicyVersion=3")
-        _require(policy.get("etag") and not policy.get("bindings"), "unexpected resource IAM")
+    def _check_template(self, mode, obj):
         template = obj.get("template", {})
         if mode == "job":
             _require(
@@ -293,7 +403,7 @@ class Lab:
                 and not template.get("delayExecution")
             )
             self.check_runtime(mode, template.get("template", {}))
-            return resource
+            return
 
         self.check_runtime(mode, template)
         scaling = obj.get("scaling", {})
@@ -307,6 +417,24 @@ class Lab:
             and scaling.get("maxInstanceCount") == 1
             and scaling.get("scalingMode", "AUTOMATIC") == "AUTOMATIC"
         )
+
+    def verify(self, mode):
+        resource = self._resource(mode)
+        if self.same_project:
+            self._job_verified = False
+            _require(mode in self._uids, "missing lab creation UID")
+        self.preflight()
+        obj = self.request("GET", RUN + resource)
+        self._owned(mode, obj)
+        self._uids.setdefault(mode, obj["uid"])
+        _ready(obj)
+        policy = self.request("GET", RUN + resource + POLICY_QUERY)
+        _require(policy.get("etag") and not policy.get("bindings"), "unexpected resource IAM")
+        self._check_template(mode, obj)
+        if mode == "job":
+            self._job_verified = True
+            return resource
+
         prefix = resource + "/revisions/"
         latest = obj.get("latestReadyRevision", "")
         revision = latest.removeprefix(prefix)
@@ -323,7 +451,8 @@ class Lab:
             and not traffic[0].get("tag"),
             "unexpected traffic split",
         )
-        rev = request("GET", RUN + prefix + revision)
+        self._revision_url = RUN + prefix + revision
+        rev = self.request("GET", self._revision_url)
         _require(rev.get("name") == prefix + revision)
         _ready(rev, revision=True)
         self.check_runtime(mode, rev)
@@ -355,18 +484,24 @@ class Lab:
     def delete(self, mode, *, expected_uid=None):
         """Re-read ownership and use the current etag. Never patch or force delete."""
         url = RUN + self._resource(mode)
+        if self.same_project:
+            self._job_verified = False
+            self._execution = self._operation_url = self._revision_url = None
+            uid = self._uids.get(mode, expected_uid)
+            _require(isinstance(uid, str) and uid, "missing lab creation UID")
+            _require(expected_uid is None or expected_uid == uid, "resource UID changed")
         deadline = time.monotonic() + 360
         deleting = False
         while True:
             try:
-                obj = request("GET", url)
+                obj = self.request("GET", url)
             except CloudError as error:
                 if error.status == 404:
                     return
                 raise
             self._owned(mode, obj)
             _require(expected_uid is None or obj["uid"] == expected_uid, "resource UID changed")
-            if mode not in self._uids:
+            if not self.same_project and mode not in self._uids:
                 # Across processes only the private receipt, mode and owner label survive.
                 spec = obj.get("template", {})
                 if mode == "job":
@@ -383,9 +518,14 @@ class Lab:
             if deleting or obj.get("reconciling"):
                 _pause(deadline)
                 continue
-            _require(obj.get("etag"), "cannot delete without etag")
+            if self.same_project:
+                _require(_initial_generation(obj), "resource changed")
+                self._check_template(mode, obj)
+            _require(isinstance(obj.get("etag"), str) and obj["etag"], "cannot delete without etag")
             try:
-                op = request("DELETE", url + "?" + urlencode({"etag": obj["etag"]}))
+                target = url + "?" + urlencode({"etag": obj["etag"]})
+                send = _send if self.same_project else request
+                op = send("DELETE", target)
             except CloudError as error:
                 if error.status == 404:
                     return

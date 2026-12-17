@@ -33,6 +33,7 @@ class LifecycleTests(unittest.TestCase):
         self.base = ["--project", PROJECT, "--state", str(self.state)]
         self.provider = Mock(spec=cloud.Lab)
         self.provider.image = IMAGE
+        self.provider.same_project = False
         self.provider.name.side_effect = lambda mode: "ux04e-" + mode
         self.provider.uid.return_value = "unique-id"
         self.measure = stack.enter_context(

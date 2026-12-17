@@ -1,4 +1,4 @@
-# Opt-in isolated project only. Submit the public, committed subset via lab.py.
+# Isolated UX-04E repository only. Submit the public, committed subset via lab.py.
 steps:
   - id: cloud-job
     name: gcr.io/cloud-builders/docker

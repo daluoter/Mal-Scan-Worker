@@ -56,7 +56,9 @@ def service(url):
 
 
 def execute(lab, job):
-    operation = cloud.request("POST", RUN + job + ":run", {})
+    if job != lab.parent + "/jobs/" + lab.name("job"):
+        raise ValueError("Unexpected Job target")
+    operation = lab.request("POST", RUN + job + ":run", {})
     name = operation["name"]
     prefix = f"projects/{lab.project}/locations/us-central1/operations/"
     if not re.fullmatch(re.escape(prefix) + r"[a-zA-Z0-9_-]+", name):
@@ -66,7 +68,7 @@ def execute(lab, job):
         if time.monotonic() >= deadline:
             raise TimeoutError("Job completion not observed")
         time.sleep(5)
-        operation = cloud.request("GET", RUN + name)
+        operation = lab.request("GET", RUN + name)
         if operation["name"] != name:
             raise ValueError("Unexpected Job operation")
     if "error" in operation:
@@ -90,24 +92,9 @@ def execute(lab, job):
 def read_log(lab, execution):
     # A successful Job emits one structured line. Exclude control-plane entries
     # and other executions, even when both Jobs share a resource and image.
-    execution_id = execution["name"].rsplit("/", 1)[1]
-    query = {
-        "resourceNames": ["projects/" + lab.project],
-        "filter": " AND ".join(
-            [
-                'resource.type="cloud_run_job"',
-                'resource.labels.location="us-central1"',
-                f'resource.labels.job_name="{lab.name("job")}"',
-                f'labels."run.googleapis.com/execution_name"="{execution_id}"',
-                'log_id("run.googleapis.com/stdout")',
-                'jsonPayload.scope="ux04e_fixed_scan"',
-            ]
-        ),
-        "pageSize": 2,
-        "orderBy": "timestamp desc",
-    }
+    query = lab.log_query(execution["name"])
     for _ in range(20):
-        reply = cloud.request("POST", LOGS, query)
+        reply = lab.request("POST", LOGS, query)
         entries = reply.get("entries", [])
         if entries:
             if len(entries) != 1 or reply.get("nextPageToken"):
@@ -147,5 +134,7 @@ def job_sample(lab, job):
 
 def measure(lab, mode, order):
     target = lab.verify(mode)
+    if mode != "job" and not target.startswith("https://" + lab.name(mode) + "-"):
+        raise ValueError("Unexpected Service target")
     data = job_sample(lab, target) if mode == "job" else service(target)
     return dict(data, mode=mode, order=order, image_digest=lab.image.split("@")[1])

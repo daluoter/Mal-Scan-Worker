@@ -15,6 +15,8 @@ from pathlib import Path
 
 import cloud
 import results
+import prereqs
+import shared
 import trials
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -87,13 +89,19 @@ def repository(project):
     return f"{cloud.REGION}-docker.pkg.dev/{project}/ux04e/runner"
 
 
-def build(project, state):
+def build(project, state, *, same_project=False):
     commit = checkout()
     release = "ux04e-" + secrets.token_hex(8)
-    lab = cloud.Lab(project, repository(project) + "@sha256:" + "0" * 64, release[6:])
-    state.mkdir(mode=0o700)
+    lab = cloud.Lab(
+        project, repository(project) + "@sha256:" + "0" * 64, release[6:], same_project=same_project
+    )
+    if state.exists():
+        raise FileExistsError("Use a fresh build directory")
+    if same_project:
+        shared.require_ready()
     lab.preflight()
-    receipt = dict(project=project, release=release, commit=commit)
+    state.mkdir(mode=0o700)
+    receipt = dict(project=project, release=release, commit=commit, same_project=same_project)
     save(state / "submission.json", receipt)
     print(
         f"Cloud Build release {release}. If interrupted, check its status before any new build.",
@@ -115,8 +123,24 @@ def build(project, state):
             "--suppress-logs",
             "--format=json",
         ]
-        raw = subprocess.run(command, cwd=directory, check=True, timeout=1800, capture_output=True)
+        if same_project:
+            command.extend(
+                [
+                    "--service-account=" + prereqs.BUILDER,
+                    "--gcs-source-staging-dir=" + prereqs.SOURCE + "/" + release,
+                ]
+            )
+        raw = subprocess.run(
+            command,
+            cwd=directory,
+            check=True,
+            timeout=1800,
+            capture_output=True,
+            env=prereqs.environment(),
+        )
     info = json.loads(raw.stdout)
+    if isinstance(info, list):
+        (info,) = info
     (published,) = info["results"]["images"]
     if (
         info["projectId"] != project
@@ -125,16 +149,25 @@ def build(project, state):
     ):
         raise ValueError("Unexpected Cloud Build result")
     image = repository(project) + "@" + published["digest"]
-    cloud.Lab(project, image, release[6:])
+    cloud.Lab(project, image, release[6:], same_project=same_project)
+    if same_project:
+        shared.verify_build(info, release, image)
     save(state / "build.json", dict(receipt, image=image, build_id=info["id"]))
     print("Build and offline controls passed. Image digest", published["digest"])
 
 
-def load_lab(project, state):
+def load_lab(project, state, *, same_project=False):
     receipt = read(state / "build.json")
-    if receipt["project"] != project or not re.fullmatch("ux04e-[0-9a-f]{16}", receipt["release"]):
+    if (
+        receipt["project"] != project
+        or receipt.get("same_project", False) is not same_project
+        or not re.fullmatch("ux04e-[0-9a-f]{16}", receipt["release"])
+        or not re.fullmatch("[0-9a-f]{40}", receipt["commit"])
+    ):
         raise ValueError("Wrong lab receipt")
-    return cloud.Lab(project, receipt["image"], receipt["release"][6:]), receipt["commit"]
+    return cloud.Lab(
+        project, receipt["image"], receipt["release"][6:], same_project=same_project
+    ), receipt["commit"]
 
 
 def cleanup(lab, state):
@@ -152,8 +185,15 @@ def run_mode(lab, state, mode, samples):
     pending = state / "pending.json"
     print("Creating", lab.name(mode), flush=True)
     save(pending, {"mode": mode})
+
+    def record_uid(uid):
+        save(pending, {"mode": mode, "uid": uid})
+
     try:
-        lab.create(mode)
+        if lab.same_project:
+            lab.create(mode, on_created=record_uid)
+        else:
+            lab.create(mode)
     except cloud.CloudError as error:
         # create() cleans up accepted failures itself. On an ambiguous response
         # retain the journal for explicit cleanup, never replay a failed delete.
@@ -161,7 +201,8 @@ def run_mode(lab, state, mode, samples):
             pending.unlink()
         raise
     try:
-        save(pending, {"mode": mode, "uid": lab.uid(mode)})
+        if not lab.same_project:
+            record_uid(lab.uid(mode))
         for order in (1, 2):
             sample = trials.measure(lab, mode, order)
             samples.append(sample)
@@ -176,6 +217,8 @@ def report(lab, state, rates, monthly, commit):
     if (state / "pending.json").exists() or not (state / "verified").exists():
         raise ValueError("Missing verification or pending cleanup")
     samples = read(state / "samples.json")
+    if lab.same_project and len(samples) != 4:
+        raise ValueError("Unexpected number of shared-project trials")
     summary = results.summarize(samples, rates=rates, monthly=monthly)
     if summary["image_digest"] != lab.image.split("@")[1]:
         raise ValueError("Unexpected digest")
@@ -184,6 +227,7 @@ def report(lab, state, rates, monthly, commit):
     return dict(
         summary,
         application_commit=commit,
+        deployment_scope="same_project" if lab.same_project else "dedicated_project",
         cloud_run_cleanup=True,
         input_sha256=hashlib.sha256(b"Hello world!\n").hexdigest(),
         loopback_delay_ms=30,
@@ -194,11 +238,20 @@ def report(lab, state, rates, monthly, commit):
 def run(lab, state, warm, rates, monthly, commit):
     if commit != checkout() or (state / "pending.json").exists():
         raise ValueError("Use the original clean checkout and clear pending cleanup first")
+    if lab.same_project:
+        if warm:
+            raise cloud.CloudError("Same-project trials support Job and min=0 only")
+        shared.require_ready()
+        shared.recheck_build(read(state / "build.json"))
     lab.preflight()
+    if lab.same_project:
+        shared.maintenance_clear()
     # One run per build. Ambiguous submissions must never be replayed.
     (state / "started").touch(mode=0o600, exist_ok=False)
     samples = []
     for mode in ["job", "zero", "warm"] if warm else ["job", "zero"]:
+        if lab.same_project and mode == "zero":
+            shared.maintenance_clear()
         run_mode(lab, state, mode, samples)
         if mode != "job":
             results.summarize(samples)  # fail before starting the paid warm variant
@@ -212,12 +265,17 @@ def interrupted(*_):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="action", required=True)
-    for name in ("plan", "build", "run", "cleanup", "report"):
-        sub = commands.add_parser(name)
-        sub.add_argument("--project", required=True)
-        if name != "plan":
+    for name in ("plan", "check", "build", "run", "cleanup", "report"):
+        sub = commands.add_parser(name, allow_abbrev=False)
+        sub.add_argument("--project", help="dedicated project ID, or omit with --same-project")
+        sub.add_argument(
+            "--same-project",
+            action="store_true",
+            help="only isolated UX-04E resources in malscan-v2-poc",
+        )
+        if name not in ("plan", "check"):
             sub.add_argument(
                 "--state", required=True, type=Path, help="private path outside checkout"
             )
@@ -231,8 +289,27 @@ def main(argv=None):
                     "--include-warm", action="store_true", help="also measure paid min=1"
                 )
     args = parser.parse_args(argv)
-    project = args.project
-    lab = cloud.Lab(project, repository(project) + "@sha256:" + "0" * 64, "0" * 16)
+    if args.same_project:
+        if args.project not in (None, cloud.SHARED_PROJECT) or getattr(args, "include_warm", False):
+            parser.error("--same-project only permits malscan-v2-poc with Job and min=0")
+        project = cloud.SHARED_PROJECT
+    elif args.project and args.action != "check":
+        project = args.project
+    else:
+        parser.error("Use --same-project for malscan-v2-poc or --project for a separate project")
+    lab = cloud.Lab(
+        project,
+        repository(project) + "@sha256:" + "0" * 64,
+        "0" * 16,
+        same_project=args.same_project,
+    )
+    if args.action == "check":
+        checks = prereqs.check()
+        ready = bool(checks) and all(value is True for value in checks.values())
+        print(json.dumps(dict(read_only=True, prerequisites=checks, ready=ready), indent=2))
+        if not ready:
+            raise SystemExit(2)
+        return
     if args.action in ("plan", "run", "report"):
         rates = read(args.rates) if args.rates else None
         results.validate_rates(rates, warm=getattr(args, "include_warm", False))
@@ -242,6 +319,12 @@ def main(argv=None):
             json.dumps(
                 dict(
                     offline=True,
+                    same_project=args.same_project,
+                    **(
+                        {"builder": prereqs.BUILDER, "source_bucket": prereqs.SOURCE}
+                        if args.same_project
+                        else {}
+                    ),
                     project=project,
                     region=cloud.REGION,
                     runner=lab.account,
@@ -262,11 +345,11 @@ def main(argv=None):
     if state.is_relative_to(ROOT):
         raise ValueError("Keep lab state outside the checkout")
     if args.action == "build":
-        build(project, state)
+        build(project, state, same_project=args.same_project)
         return
     if not state.is_dir() or state.stat().st_mode & 0o077 or state.stat().st_uid != os.getuid():
         raise ValueError("Use the original owner-private state directory")
-    lab, commit = load_lab(project, state)
+    lab, commit = load_lab(project, state, same_project=args.same_project)
     if args.action == "cleanup":
         cleanup(lab, state)
     elif args.action == "report":

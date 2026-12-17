@@ -14,12 +14,18 @@ READY = {"type": "Ready", "state": "CONDITION_SUCCEEDED"}
 NOT_FOUND = cloud.CloudError("missing", 404)
 
 
-class LabTests(unittest.TestCase):
+class _LabCase(unittest.TestCase):
+    project = PROJECT
+    same_project = False
+
     def setUp(self):
-        self.lab = cloud.Lab(PROJECT, IMAGE, RUN_ID)
-        self.api = self.enterContext(patch.object(cloud, "request"))
+        self.image = IMAGE.replace(PROJECT, self.project)
+        self.lab = cloud.Lab(self.project, self.image, RUN_ID, same_project=self.same_project)
+        self.api = self.enterContext(
+            patch.object(cloud, "_send" if self.same_project else "request")
+        )
         self.enterContext(patch.object(cloud.time, "sleep"))
-        self.account = {"email": self.lab.account, "projectId": PROJECT}
+        self.account = {"email": self.lab.account, "projectId": self.project}
         self.policy = {"etag": "etag", "bindings": [{"members": ["user:ops@example.invalid"]}]}
         self.op = {"name": self.lab.parent + "/operations/abc-123", "done": True}
 
@@ -55,11 +61,13 @@ class LabTests(unittest.TestCase):
             generation="1",
             observedGeneration="1",
             conditions=[READY],
-            containerStatuses=[{"imageDigest": IMAGE}],
+            containerStatuses=[{"imageDigest": self.image}],
         )
         self.readback.append(self.rev)
         return uri
 
+
+class LabTests(_LabCase):
     def test_invalid_inputs_never_contact_provider(self):
         for project in [
             "malscan-v2-poc",
@@ -276,6 +284,189 @@ class LabTests(unittest.TestCase):
                 self.lab.delete("job")
 
 
+class SharedLabTests(_LabCase):
+    project = cloud.SHARED_PROJECT
+    same_project = True
+
+    def create(self, mode):
+        target = self.fixture(mode)
+        self.api.side_effect = [
+            self.account,
+            self.policy,
+            {"name": self.op["name"]},
+            dict(self.op, response=self.obj),
+            *self.readback,
+        ]
+        receipts = []
+        self.assertEqual(self.lab.create(mode, on_created=receipts.append), target)
+        self.assertEqual(receipts, [self.obj["uid"]])
+        key = "jobId" if mode == "job" else "serviceId"
+        url = self.url.rsplit("/", 1)[0] + f"?{key}=ux04e-{mode}-{RUN_ID}"
+        self.assertEqual(self.api.call_args_list[2], call("POST", url, self.lab._spec(mode)))
+
+    def test_explicit_project_binding_dedicated_image_and_zero_only(self):
+        for project, image, opt_in in (
+            (PROJECT, IMAGE, True),
+            (self.project, self.image, False),
+            (self.project, self.image, 1),
+            (self.project, self.image.replace("ux04e/runner", "prod/full-worker"), True),
+            (self.project, IMAGE, True),
+        ):
+            with self.subTest(project=project, opt_in=opt_in), self.assertRaises(cloud.CloudError):
+                cloud.Lab(project, image, RUN_ID, same_project=opt_in)
+        for fn in (self.lab.create, self.lab.verify, self.lab.delete, self.lab._spec):
+            with self.assertRaises(cloud.CloudError):
+                fn("warm")
+        self.api.assert_not_called()
+
+    def test_shared_preflight_blocks_public_and_runner_grants(self):
+        for member in (
+            "allUsers",
+            "allAuthenticatedUsers",
+            "principalSet://goog/public:all",
+            "serviceAccount:" + self.lab.account,
+        ):
+            self.api.side_effect = [
+                self.account,
+                {"etag": "x", "bindings": [{"members": [member]}]},
+            ]
+            with self.assertRaisesRegex(cloud.CloudError, "unsafe project IAM"):
+                self.lab.create("zero")
+        self.assertEqual(self.api.call_count, 8)
+
+    def test_no_arbitrary_reads_writes_or_unverified_invocations(self):
+        self.fixture("job")
+        for method, url, body in (
+            ("GET", self.url.replace(RUN_ID, "b" * 16), None),
+            ("GET", self.url.replace(self.lab.name("job"), "production"), None),
+            ("GET", self.url.replace(cloud.REGION, "us-east1"), None),
+            ("GET", self.url + "/../other", None),
+            ("GET", self.url + "%2f%2e%2e/other", None),
+            ("GET", self.url + "?alt=json", None),
+            ("GET", self.url, {}),
+            ("GET", cloud.RUN + self.op["name"], None),
+            ("GET", cloud.IAM + self.project + "/serviceAccounts/other", None),
+            ("POST", cloud.CRM + self.project + ":setIamPolicy", {}),
+            ("GET", "https://artifactregistry.googleapis.com/v1/" + self.lab.parent, None),
+            ("POST", self.url + ":run", {}),
+            ("POST", self.url.rsplit("/", 1)[0] + "?jobId=prod", self.lab._spec("job")),
+            ("PATCH", self.url, self.lab._spec("job")),
+            ("DELETE", self.url + "?etag=x%2F%2B", None),
+            ("POST", cloud.LOGGING, {}),
+        ):
+            with self.subTest(method=method, url=url), self.assertRaises(cloud.CloudError):
+                self.lab.request(method, url, body)
+        self.api.assert_not_called()
+
+    def test_verified_run_polls_its_operation_and_only_reads_its_stdout(self):
+        self.create("job")
+        op = cloud.RUN + self.op["name"]
+        execution = self.obj["name"] + "/executions/" + self.lab.name("job") + "-abc12"
+        done = dict(self.op, response={"name": execution})
+        self.api.reset_mock()
+        self.api.side_effect = [{"name": self.op["name"]}, done, {"entries": []}]
+        for body in (None, {"overrides": {}}, {"validateOnly": True}):
+            with self.assertRaises(cloud.CloudError):
+                self.lab.request("POST", self.url + ":run", body)
+        self.lab.request("POST", self.url + ":run", {})
+        with self.assertRaises(cloud.CloudError):
+            self.lab.request("POST", self.url + ":run", {})
+        with self.assertRaises(cloud.CloudError):
+            self.lab.request("GET", op + "-other")
+        self.assertEqual(self.lab.request("GET", op), done)
+        query = self.lab.log_query(execution)
+        for body in (
+            self.lab.log_query(execution + "other"),
+            dict(query, resourceNames=["projects/other"]),
+            dict(query, filter=query["filter"] + " OR true"),
+            dict(query, pageToken="more"),
+        ):
+            with self.assertRaises(cloud.CloudError):
+                self.lab.request("POST", cloud.LOGGING, body)
+        self.lab.request("POST", cloud.LOGGING, query)
+        self.assertEqual(
+            self.api.call_args_list,
+            [
+                call("POST", self.url + ":run", {}),
+                call("GET", op),
+                call("POST", cloud.LOGGING, query),
+            ],
+        )
+
+    def test_ambiguous_or_conflicting_creation_never_adopts_or_deletes(self):
+        self.fixture("job")
+        for response in (
+            cloud.CloudError("timeout"),
+            dict(self.op, error={"code": 6}),
+            dict(self.op, response=dict(self.obj, name="other")),
+            {"name": self.op["name"] + "/../other"},
+        ):
+            self.api.reset_mock()
+            self.api.side_effect = [self.account, self.policy, response]
+            with self.assertRaises(cloud.CloudError):
+                self.lab.create("job")
+            for fn in (self.lab.verify, self.lab.delete):
+                with self.assertRaisesRegex(cloud.CloudError, "missing lab creation UID"):
+                    fn("job")
+            self.assertEqual(self.api.call_count, 3)
+
+    def test_shared_cleanup_requires_unchanged_runtime_and_ownership(self):
+        self.create("job")
+        for key, value in (
+            ("uid", "replaced"),
+            ("generation", "2"),
+            ("observedGeneration", "0"),
+            ("labels", {"ux04e-owner": RUN_ID, "ux04e-mode": "zero"}),
+            ("etag", ""),
+            ("serviceAccount", "other"),
+            ("containers", [{"image": "other"}]),
+            ("maxRetries", 1),
+        ):
+            obj = deepcopy(self.obj)
+            (obj if key in obj else obj["template"]["template"])[key] = value
+            self.api.side_effect = [obj]
+            with self.subTest(key=key), self.assertRaises(cloud.CloudError):
+                self.lab.delete("job")
+        self.assertNotIn("DELETE", [c.args[0] for c in self.api.call_args_list])
+
+    def test_persist_uid_before_verification_and_clean_up_after_failure(self):
+        self.fixture("zero")
+        self.obj["labels"]["cloud.googleapis.com/location"] = cloud.REGION
+        self.rev["containers"][0]["image"] = "other"
+        self.api.side_effect = [
+            self.account,
+            self.policy,
+            dict(self.op, response=self.obj),
+            *self.readback,
+            self.obj,
+            self.op,
+            dict(self.obj, deleteTime="now", generation="2"),
+        ]
+        receipts = []
+        with self.assertRaisesRegex(cloud.CloudError, "unexpected Cloud Run configuration"):
+            self.lab.create("zero", on_created=receipts.append)
+        self.assertEqual(receipts, [self.obj["uid"]])
+        self.assertEqual(self.api.call_args_list[-2], call("DELETE", self.url + "?etag=x%2F%2B"))
+
+    def test_journal_recovery_confirms_uid_and_etag_then_verifies_absence(self):
+        self.create("zero")
+        recovered = cloud.Lab(self.project, self.image, RUN_ID, same_project=True)
+        self.api.reset_mock()
+        self.api.side_effect = [self.obj, self.obj, self.op, NOT_FOUND]
+        with self.assertRaisesRegex(cloud.CloudError, "UID changed"):
+            recovered.delete("zero", expected_uid="replaced")
+        recovered.delete("zero", expected_uid=self.lab.uid("zero"))
+        self.assertEqual(
+            self.api.call_args_list,
+            [
+                call("GET", self.url),
+                call("GET", self.url),
+                call("DELETE", self.url + "?etag=x%2F%2B"),
+                call("GET", self.url),
+            ],
+        )
+
+
 class TransportTests(unittest.TestCase):
     def setUp(self):
         self.auth = self.enterContext(patch.object(cloud.subprocess, "run"))
@@ -288,10 +479,18 @@ class TransportTests(unittest.TestCase):
             "https://run.googleapis.com.evil/",
             "https://run.googleapis.com@evil/",
             cloud.RUN + "projects/malscan-v2-poc/jobs/x",
+            cloud.RUN + f"projects/{cloud.SHARED_NUMBER}/jobs/x",
+            cloud.RUN + "projects/%6dalscan-v2-poc/jobs/x",
+            cloud.RUN + "projects/foo/../malscan-v2-poc/jobs/x",
+            cloud.CRM + cloud.SHARED_PROJECT + ":getIamPolicy",
             cloud.LOGGING + "#anything",
         ]:
             with self.assertRaises(cloud.CloudError):
                 cloud.request("GET", url)
+        with self.assertRaises(cloud.CloudError):
+            cloud.request(
+                "POST", cloud.LOGGING, {"resourceNames": ["projects/" + cloud.SHARED_PROJECT]}
+            )
         self.auth.assert_not_called()
 
     def test_no_redirects_or_provider_details(self):
