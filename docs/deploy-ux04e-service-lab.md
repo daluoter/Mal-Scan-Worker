@@ -2,11 +2,19 @@
 
 **使用既有專案 `malscan-v2-poc`，固定區域 `us-central1`。不必另開專案，也不必提供 `LAB_PROJECT`。** 同專案模式只接受專用資源。正式 Job `malscan-v2-static-demo` 繼續服務，現有派送、網頁、R2、排程和流量均維持原設定。
 
-本版日期為 2026-12-17（台北）。[量測定義與限制](ux-04e-service-lab.md) · [首次設定與權限](setup-ux04e-same-project.md)。本機和模擬驗證完成。前置資源是否存在及實際雲端效果仍須由現場盤點確認。
+本版日期為 2026-12-17（台北）。[量測定義與中止紀錄](ux-04e-service-lab.md) · [首次設定與權限](setup-ux04e-same-project.md)。本版已修正 Job 日誌分頁並完成本機驗證，雲端四筆對照仍待完成。
+
+## 上次停在第一筆 Job 時
+
+12/17 的 `b655457` 批次已通過前置盤點與建置。首筆 Job 已執行，舊工具在寫入第一筆樣本前把 Cloud Logging 的分頁權杖誤判成重複日誌。未取得完整摘要。接手這一批時請先做下列核對。
+
+1. 在原目錄保留原版程式、`build.json`、`started` 和其餘紀錄。依第 4 節核對原操作已結束、實驗資源已清理且正式設定未變。只在仍待清理且歸屬明確時用原版 `cleanup`。記錄原建置、已執行的 Job 及留存費用。
+2. 確認清理後，在原目錄外依第 1、2 節開新目錄，取得修正版並重查現有前置資源。無須重建已符合條件的專用帳戶、儲存庫或來源桶。禁止修改舊收據、刪除 `started`、複製舊狀態重跑或手工補樣本。
+3. 每次建置只能啟動一批，工具會比對建置時的提交。**先確認新增一次建置、四筆量測和兩批留存成本均在授權內**，再依第 3 節重測。若尚未授權，先交付清理核對、唯讀盤點和新增費用預估。不要以原批次剩餘三筆湊成一組。
 
 ## 可直接交給部署 Agent
 
-> 請依本手冊使用 `--same-project`，目標已固定為 `malscan-v2-poc`。先核對程式版本，執行離線測試、`plan` 和唯讀的 `check`，不用再詢問實驗專案 ID。若前置條件不齊，回報哪些項目缺少、權限不足或尚未核實。未獲另行授權，請勿建立帳戶、儲存資源、修改 IAM 或啟用 API。若已取得本次建置和四筆雲端實驗的費用授權，且前置檢查與人工核對皆通過，請依本手冊進行一次建置、兩筆 Job、兩筆下限 0 的 Service，核對清理並交付 `ux04e-summary.json`。不得操作正式 Job、dispatcher、Cloudflare、R2、正式密鑰值與排程。不得改用正式身分、公開呼叫、常駐實例、任意檔案或放寬驗證。提交結果不明時先查原操作，不重送。只回報去識別的檢查結果、量測、清理狀態與殘留費用項目。
+> 請依本手冊使用 `--same-project`，目標固定為 `malscan-v2-poc`。先依上節核對舊批次，再用第 1 節的新版 PIN、全新目錄執行離線測試、`plan` 和唯讀的 `check`。若前置條件不齊，回報哪些項目缺少、權限不足或尚未核實。未獲另行授權，請勿建立帳戶、儲存資源、修改 IAM 或啟用 API。確認本輪費用授權、前置檢查與人工核對皆通過後，在維護窗外進行一次建置、兩筆 Job、兩筆下限 0 的 Service，核對清理並交付 `ux04e-summary.json`。不得更動正式 Job、dispatcher、Cloudflare、R2、正式密鑰與排程。不得改用正式身分、公開呼叫、常駐實例、任意檔案或放寬驗證。提交結果不明時先查原操作，不重送。只回報去識別的檢查結果、量測、清理狀態與殘留費用項目。
 
 ## 1. 取得固定程式，先離線檢查
 
@@ -20,7 +28,7 @@ git clone --single-branch --branch ux-04e-service-lab \
   https://github.com/daluoter/Mal-Scan-Worker.git "$START_DIR/src"
 cd "$START_DIR/src"
 cp docs/deploy-ux04e-service-lab.md docs/setup-ux04e-same-project.md "$START_DIR/"
-PIN=b655457e5498005f74a2f59f652ebc36d71318c6
+PIN=9a9fa2f99e425ad2925e4ec01959288acdc9537f
 git switch --detach "$PIN"
 test "$(git rev-parse HEAD)" = "$PIN"
 test -z "$(git status --porcelain)"
@@ -31,7 +39,7 @@ STATE="$START_DIR/private"
 python3 -B "$LAB" plan --same-project
 ```
 
-私下記下 `START_DIR`。工具會在建置時建立 `STATE`，請勿事先建立或沿用舊批次。在只有標準函式庫的環境，75 項中有 1 項需要本機工作程序及 ClamAV，預期可略過。建置中的兩項斷網驗證仍為必要步驟。
+私下記下 `START_DIR`。工具會在建置時建立 `STATE`，請勿事先建立或沿用舊批次。在只有標準函式庫的環境，80 項中有 1 項需要本機工作程序及 ClamAV，預期可略過。建置中的兩項斷網驗證仍為必要步驟。
 
 `plan` 不連線。核對 `same_project=true`、`job=2`、`zero=2`、2 vCPU、4 GiB、並行數 1，並確認專屬資源符合下表。
 
@@ -71,7 +79,11 @@ python3 -B "$LAB" report --same-project --state "$STATE"
 
 工具建立新的 Job，依序執行兩筆後清理，再建立 IAM 驗證的 Service，以兩次空白 `POST /trial` 量測後清理。每批只啟動一次。若在兩組間停止，保留已有樣本並回報進度，不要移除 `started` 或以相同狀態重跑。
 
+每筆 Job 只查該次 execution 的固定掃描 stdout，時間從建立前 5 分鐘到完成後 5 分鐘。每輪查詢最多 5 頁，含等待日誌入庫後的重查，每筆 Job 合計最多 20 次 Logging 請求。空頁也可能有下一頁。工具讀完末頁、確認全程僅一筆且通過驗證才記錄樣本。追頁不會重新執行 Job，也不計入 Job 的 `elapsed_ms`。
+
 ## 4. 中斷與清理
+
+若看到 `multiple worker logs`、`invalid worker log`、`repeated worker log cursor` 或 `incomplete worker log pagination`，代表日誌重複、回應異常或無法確認唯一性。保留原狀態，僅回報錯誤類別、進度和清理結果。不要外傳分頁權杖、忽略後續頁或補送工作。
 
 1. 確認原操作已停止。終端中斷後，找回原本 `START_DIR`，切回其 `src` 子目錄並令 `STATE="$START_DIR/private"`。不要同時執行兩個操作者。
 2. 若只有 `submission.json`，用該檔的 release 在 Cloud Build 核對原提交，此時尚未建立 Cloud Run 實驗資源。任何提交結果不明都不應重送。

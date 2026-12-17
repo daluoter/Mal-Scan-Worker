@@ -26,7 +26,7 @@ P0-12 的[自動簽章病毒庫更新](automatic-database-updates.md)已安裝�
 每 12 小時檢查，daily 達三天才建置，每 UTC 日最多一次、每月最多 12 次新候選意圖，自動持有版本上限四個。
 啟用心跳、Monitoring、告警收信、一次排程更新、同候選中斷／重連復原與舊映像刪除已通過所列限定驗收；維護不執行分析 Job，不消耗 demo 掃描額度。GCS 保留設定及三個來源物件的私人初始基準已取得；11/14 又接受第一個到期 generation 404 的[限定案例](milestones/2026-11-14-build-source-expiry-acceptance.json)，11/16 的[等待結果](milestones/2026-11-16-build-source-expiry-followup.json)保留為歷史，11/17 確認當時符合年齡的兩筆皆為 404。11/19 第三筆符合年齡且仍為 `200`，11/20 三筆皆為 `404`，完成本批到期缺席驗證。
 接著依序確認來源物件到期（P0-07／P0-12），同時核對 TWD 專案／SKU 的容量與費用（P0-14／P0-15）；之後做 DO 工作登記清理（P0-06）、新 root 的 R2 到期證據（P0-18）及真實回退（P0-11）。不把映像已刪除當成費用歸零。提交與公開防護見[操作說明](publication-security.md)。
-11/23 Q-06 的 Office XML 弱 XOR 修正已通過限定雲端驗收。11/29 Q-05 預設 YARA 規則包通過正式 Demo 驗收。12/2 F-04 的損壞 ZIP 已完成正式 Demo 的執行映像、報告與畫面核對。12/3 F-05 已完成 PE、捷徑與腳本的本機十案驗收。12/8 正式 Demo 通過單次 ZIP 上傳的四個格式案例。12/11 UX-01 已完成兩次同輸入、同映像的正式完整掃描量測。12/12 UX-02 已通過正式 Demo 階段顯示、同分頁重新整理與報告跳轉驗收。同日 UX-03 已完成兩次正式上傳的分段量測與寫入次數核對。12/13 [UX-04C 正式雙次驗收](milestones/2026-12-13-ux04-cloud-acceptance.json)確認寫入減少，兩筆等待仍超過 60 秒。[UX-04D](ux-04d-startup.md) 正式雙次功能驗收通過，入口匯入縮短，完整等待仍未達標。[UX-04E](ux-04e-service-lab.md) 本機四筆固定輸入對照通過，待雲端驗證。[UX-03 正式驗收](milestones/2026-12-12-ux03-cloud-acceptance.json) · [UX-02 正式驗收](milestones/2026-12-12-ux02-cloud-acceptance.json) · [UX-01 正式驗收](milestones/2026-12-11-ux01-cloud-acceptance.json) [F-05 正式驗收](milestones/2026-12-08-f05-formats-cloud-acceptance.json) · [Office XOR 驗收](milestones/2026-11-23-office-xor-cloud-acceptance.json) · [Q-05 驗收](milestones/2026-11-29-q05-yara-cloud-acceptance.json) · [F-04 正式驗收](milestones/2026-12-02-f04-archive-cloud-acceptance.json) · [壓縮檔本機案例](static-quality.md#f-04-壓縮檔驗收)
+11/23 Q-06 的 Office XML 弱 XOR 修正已通過限定雲端驗收。11/29 Q-05 預設 YARA 規則包通過正式 Demo 驗收。12/2 F-04 的損壞 ZIP 已完成正式 Demo 的執行映像、報告與畫面核對。12/3 F-05 已完成 PE、捷徑與腳本的本機十案驗收。12/8 正式 Demo 通過單次 ZIP 上傳的四個格式案例。12/11 UX-01 已完成兩次同輸入、同映像的正式完整掃描量測。12/12 UX-02 已通過正式 Demo 階段顯示、同分頁重新整理與報告跳轉驗收。同日 UX-03 已完成兩次正式上傳的分段量測與寫入次數核對。12/13 [UX-04C 正式雙次驗收](milestones/2026-12-13-ux04-cloud-acceptance.json)確認寫入減少，兩筆等待仍超過 60 秒。[UX-04D](ux-04d-startup.md) 正式雙次功能驗收通過，入口匯入縮短，完整等待仍未達標。[UX-04E](ux-04e-service-lab.md) 首批雲端對照在讀取第一筆 Job 日誌時中止，分頁修正已通過本機驗證。[UX-03 正式驗收](milestones/2026-12-12-ux03-cloud-acceptance.json) · [UX-02 正式驗收](milestones/2026-12-12-ux02-cloud-acceptance.json) · [UX-01 正式驗收](milestones/2026-12-11-ux01-cloud-acceptance.json) [F-05 正式驗收](milestones/2026-12-08-f05-formats-cloud-acceptance.json) · [Office XOR 驗收](milestones/2026-11-23-office-xor-cloud-acceptance.json) · [Q-05 驗收](milestones/2026-11-29-q05-yara-cloud-acceptance.json) · [F-04 正式驗收](milestones/2026-12-02-f04-archive-cloud-acceptance.json) · [壓縮檔本機案例](static-quality.md#f-04-壓縮檔驗收)
 
 第一項的本輪核心雲端驗收已完成：巢狀 ZIP、不同密碼 ZIP／7z、20 MB 宣告範圍、
 人工病毒庫映像切換、新映像執行關聯、四個工作共 28 個 R2 前綴清理與到期撤權，
@@ -87,7 +87,7 @@ P0-06 DO 清理、P0-11 真實回退、P0-12 自動更新與 P0-14 長期成本�
 | 1／P0 | 雲端 demo 驗收與持續維護 | 核心批次完成；維護待辦未全部結案 | 巢狀／密碼恢復、20 MB、配額／重放、清理、病毒碼更新及成本證據齊備 |
 | 2／P1 | 靜態證據與偵測品質 | 兩批基準及三份正式報告已核對；PDF 逐層風險修正已完成本輪雲端報告核對 | 每個來源節點可核對 coverage；具可追溯規則集及誤報／漏報基準 |
 | 3／P1 | 常用格式的深度與密碼支援 | PDF 密碼與四項回饋已完成人工驗收；F-02／F-03 本機交付、F-10 DOCX／ZIP 與 F-11 三個附件案例的限定雲端驗收完成 | Office／PDF／壓縮格式的已宣告能力有實際 fixtures，未支援情況有清楚原因；本機與正式雲端分開結案 |
-| 4／P2 | 效能、狀態與報告體驗 | 錯誤提示、紅色高風險及本批長 URL 換行完成人工驗收。UX-01 分段計時與 UX-02 排隊狀態細分已通過正式 Demo 驗收。UX-03 已建立雙次量測基準。UX-04C 正式確認每筆由 31 降到 19 次寫入。UX-04D 正式雙次功能驗收通過 | 兩筆均未達 60 秒。UX-04E 同專案工具已驗證，下一步盤點專用資源並比較啟動等待與費用 |
+| 4／P2 | 效能、狀態與報告體驗 | 錯誤提示、紅色高風險及本批長 URL 換行完成人工驗收。UX-01 分段計時與 UX-02 排隊狀態細分已通過正式 Demo 驗收。UX-03 已建立雙次量測基準。UX-04C 正式確認每筆由 31 降到 19 次寫入。UX-04D 正式雙次功能驗收通過 | 兩筆均未達 60 秒。UX-04E 同專案盤點及建置通過，待核對舊批清理與費用後以修正版重測 |
 | 5／P3 | 自架動態分析實機驗收 | 工具／本機串接完成；真實驗收待辦 | 在已備妥 CAPE／guest 的伺服器一鍵啟用，真實結果可恢復並與靜態報告整合 |
 
 ## 1. 先讓 demo 可持續運作
@@ -168,7 +168,7 @@ UX-01 已有兩輪本機量測與一組正式同版本比較。正式兩筆從�
 - UX-03 已分別量測 Python 匯入、ClamAV 啟動與載庫、YARA 編譯、checkpoint／報告發布及瀏覽器輪詢。移除重複保存後，本機固定延遲案例每筆少 6 次寫入，仍保留每組分析步驟的恢復點。正式兩筆上傳保存至終態發布為 89.638／82.211 秒。首筆等待程式入口最久，次筆的分析與中間寫入時間略長於等待入口。[實測與限制](ux-03-bottlenecks.md)
 - [UX-04A](ux-04-latency.md) 已比較映像、資源、常駐引擎、服務模式及跨服務寫入。UX-04B 已合併沒有新發現的中間報告發布，保留每組恢復點與逐筆隔離。[五組本機對照](milestones/ux04-local-benchmark.json) 每筆少 12 次寫入。[UX-04C 正式驗收](milestones/2026-12-13-ux04-cloud-acceptance.json)兩筆點擊至報告就緒為 139.211／89.164 秒，均未達 60 秒。
 - [UX-04D](ux-04d-startup.md) 保留獨立 Job 和完整靜態掃描。安裝 ClamAV 和病毒庫前的映像縮小 35.4%，五組本機程序耗時中位數縮短 27.7%。[正式驗收](milestones/2026-12-15-ux04d-cloud-acceptance.json)首筆與次筆的入口匯入各縮短 69.3% 和 62.3%，Cloud Run 建立至啟動仍需 96.351／48.602 秒。完整等待為 141.296／89.445 秒。維持現行 Job。費用與用量仍由 P0-14／P0-15 追蹤，到期撤權及 R2 清理另列 P0-18。
-- [UX-04E](ux-04e-service-lab.md) 已在本機斷網完成兩個獨立 Job 和同一 Service 容器的兩次固定測試。下一步依[固定版本手冊](deploy-ux04e-service-lab.md)以 `--same-project` 盤點 `malscan-v2-poc` 內的專用帳戶、儲存庫及來源桶。12/17 同專案模式本機驗證通過，待以同一個映像比較 Job 與下限 0 的 Service 各兩筆。測試時間不含正式上傳與報告讀取。維持既有隔離與用量上限，不切換正式流量。
+- [UX-04E](ux-04e-service-lab.md) 已完成本機斷網四筆固定測試。12/17 部署 Agent 回報 `malscan-v2-poc` 同專案盤點及建置通過，第一筆 Job 成功結束。舊工具在日誌尚有下一頁時誤判為重複，未取得完整量測。修正版 `9a9fa2f` 已通過本機分頁與模擬整批驗證。依[固定版本手冊](deploy-ux04e-service-lab.md)核對舊批次清理、正式設定與新增費用授權後，以新批次同一映像比較 Job 與下限 0 的 Service 各兩筆。維持既有隔離與用量上限，不切換正式流量。正式上傳至報告的 60 秒目標仍另行驗收。
 - 報告優先呈現摘要、未完成原因、來源檔案樹、證據與版本資訊；檢查大型樹、手機畫面及下載 JSON 的可用性。
 
 **出口條件：** 有可比較的前後數據，介面能解釋等待，既有恢復／安全與分析品質驗收仍通過。
