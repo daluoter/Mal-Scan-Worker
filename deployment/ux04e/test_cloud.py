@@ -361,10 +361,14 @@ class SharedLabTests(_LabCase):
     def test_verified_run_polls_its_operation_and_only_reads_its_stdout(self):
         self.create("job")
         op = cloud.RUN + self.op["name"]
-        execution = self.obj["name"] + "/executions/" + self.lab.name("job") + "-abc12"
-        done = dict(self.op, response={"name": execution})
+        execution = {
+            "name": self.obj["name"] + "/executions/" + self.lab.name("job") + "-abc12",
+            "createTime": "2026-12-17T03:35:00Z",
+            "completionTime": "2026-12-17T03:36:01Z",
+        }
+        done = dict(self.op, response=execution)
         self.api.reset_mock()
-        self.api.side_effect = [{"name": self.op["name"]}, done, {"entries": []}]
+        self.api.side_effect = [{"name": self.op["name"]}, done, {"nextPageToken": "more"}, {}]
         for body in (None, {"overrides": {}}, {"validateOnly": True}):
             with self.assertRaises(cloud.CloudError):
                 self.lab.request("POST", self.url + ":run", body)
@@ -376,20 +380,35 @@ class SharedLabTests(_LabCase):
         self.assertEqual(self.lab.request("GET", op), done)
         query = self.lab.log_query(execution)
         for body in (
-            self.lab.log_query(execution + "other"),
+            self.lab.log_query(dict(execution, name=execution["name"] + "other")),
+            self.lab.log_query(dict(execution, createTime="2020-01-01T00:00:00Z")),
             dict(query, resourceNames=["projects/other"]),
             dict(query, filter=query["filter"] + " OR true"),
+            dict(query, pageSize=100),
             dict(query, pageToken="more"),
         ):
             with self.assertRaises(cloud.CloudError):
                 self.lab.request("POST", cloud.LOGGING, body)
         self.lab.request("POST", cloud.LOGGING, query)
+        following = dict(query, pageToken="more")
+        for body in (
+            query,
+            dict(following, pageToken="forged"),
+            dict(following, filter="true"),
+            dict(following, resourceNames=["projects/other"]),
+        ):
+            with self.assertRaises(cloud.CloudError):
+                self.lab.request("POST", cloud.LOGGING, body)
+        self.lab.request("POST", cloud.LOGGING, following)
+        with self.assertRaises(cloud.CloudError):
+            self.lab.request("POST", cloud.LOGGING, following)
         self.assertEqual(
             self.api.call_args_list,
             [
                 call("POST", self.url + ":run", {}),
                 call("GET", op),
                 call("POST", cloud.LOGGING, query),
+                call("POST", cloud.LOGGING, following),
             ],
         )
 

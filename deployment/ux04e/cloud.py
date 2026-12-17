@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import time
+from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -37,6 +38,32 @@ class _AlreadyExists(CloudError):
 def _require(ok, reason="unexpected Cloud Run configuration"):
     if not ok:
         raise CloudError(reason)
+
+
+def utc(stamp):
+    parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    if parsed.tzinfo != timezone.utc:
+        raise ValueError("Expected UTC execution time")
+    return parsed
+
+
+def next_log_query(query, reply):
+    """Keep the search fixed. Only a provider cursor can authorize a continuation."""
+    _require(isinstance(reply, dict), "invalid worker log response")
+    token = reply.get("nextPageToken", "")
+    _require(
+        isinstance(token, str)
+        and len(token) <= 8192
+        and token.isprintable()
+        and token == token.strip(),
+        "invalid worker log cursor",
+    )
+    following = query.copy()
+    if token:
+        following["pageToken"] = token
+    else:
+        following.pop("pageToken", None)
+    return following
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -154,7 +181,7 @@ class Lab:
         self._policy_url = f"{CRM}{project}:getIamPolicy"
         self._uids = {}
         self._job_verified = False
-        self._operation_url = self._execution = self._revision_url = None
+        self._operation_url = self._log_request = self._revision_url = None
 
     def name(self, mode):
         _require(
@@ -167,7 +194,8 @@ class Lab:
         kind = "jobs" if mode == "job" else "services"
         return f"{self.parent}/{kind}/{self.name(mode)}"
 
-    def log_query(self, execution_name):
+    def log_query(self, execution):
+        execution_name = execution["name"]
         prefix = self._resource("job") + "/executions/" + self.name("job")
         _require(
             isinstance(execution_name, str)
@@ -175,6 +203,9 @@ class Lab:
             "unexpected execution",
         )
         execution_id = execution_name.rsplit("/", 1)[1]
+        created, completed = utc(execution["createTime"]), utc(execution["completionTime"])
+        _require(created < completed, "invalid worker log interval")
+        skew = timedelta(minutes=5)
         return {
             "resourceNames": ["projects/" + self.project],
             "filter": " AND ".join(
@@ -185,6 +216,8 @@ class Lab:
                     f'labels."run.googleapis.com/execution_name"="{execution_id}"',
                     'log_id("run.googleapis.com/stdout")',
                     'jsonPayload.scope="ux04e_fixed_scan"',
+                    f'timestamp>="{(created - skew).isoformat()}"',
+                    f'timestamp<="{(completed + skew).isoformat()}"',
                 ]
             ),
             "pageSize": 2,
@@ -203,11 +236,11 @@ class Lab:
     def _track_run(self, op):
         """Only poll this invocation, and read only its exact execution."""
         name = self._operation_name(op)
-        self._operation_url = self._execution = None
+        self._operation_url = self._log_request = None
         if op.get("done") is not True:
             self._operation_url = RUN + name
         elif "error" not in op:
-            self._execution = op.get("response", {}).get("name")
+            self._log_request = self.log_query(op["response"])
         return op
 
     def request(self, method, url, body=None):
@@ -234,13 +267,14 @@ class Lab:
         if method == "POST":
             if url == self._policy_url and body == POLICY_BODY:
                 return _send(method, url, POLICY_BODY)
-            if url == LOGGING and self._execution:
-                query = self.log_query(self._execution)
-                _require(body == query, "unexpected logging query")
-                return _send(method, url, query)
+            if url == LOGGING and self._log_request:
+                _require(body == self._log_request, "unexpected logging query")
+                reply = _send(method, url, self._log_request)
+                self._log_request = next_log_query(self._log_request, reply)
+                return reply
             if url == job + ":run" and body == {} and self._job_verified:
                 self._job_verified = False
-                self._operation_url = self._execution = None
+                self._operation_url = self._log_request = None
                 return self._track_run(_send(method, url, {}))
         raise CloudError("invalid shared lab API request")
 
@@ -486,7 +520,7 @@ class Lab:
         url = RUN + self._resource(mode)
         if self.same_project:
             self._job_verified = False
-            self._execution = self._operation_url = self._revision_url = None
+            self._log_request = self._operation_url = self._revision_url = None
             uid = self._uids.get(mode, expected_uid)
             _require(isinstance(uid, str) and uid, "missing lab creation UID")
             _require(expected_uid is None or expected_uid == uid, "resource UID changed")

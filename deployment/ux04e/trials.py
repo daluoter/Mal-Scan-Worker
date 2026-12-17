@@ -6,7 +6,6 @@ import os
 import re
 import subprocess
 import time
-from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import cloud
@@ -14,6 +13,8 @@ import results
 
 RUN = cloud.RUN
 LOGS = cloud.LOGGING
+MAX_LOG_PAGES = 5
+MAX_LOG_REQUESTS = 20
 
 
 def service(url):
@@ -90,39 +91,52 @@ def execute(lab, job):
 
 
 def read_log(lab, execution):
-    # A successful Job emits one structured line. Exclude control-plane entries
-    # and other executions, even when both Jobs share a resource and image.
-    query = lab.log_query(execution["name"])
-    for _ in range(20):
+    # A cursor can follow an empty page or the only match. Prove uniqueness
+    # across the entire search before accepting the worker response.
+    query = lab.log_query(execution)
+    seen = set()
+    entry = None
+    for attempt in range(MAX_LOG_REQUESTS):
         reply = lab.request("POST", LOGS, query)
+        query = cloud.next_log_query(query, reply)
         entries = reply.get("entries", [])
+        if not isinstance(entries, list):
+            raise cloud.CloudError("invalid worker log entries")
         if entries:
-            if len(entries) != 1 or reply.get("nextPageToken"):
-                raise ValueError("Ambiguous worker log")
-            payload = entries[0]["jsonPayload"]
+            if entry is not None or len(entries) != 1:
+                raise cloud.CloudError("multiple worker logs for one execution")
+            entry = entries[0]
+            if not isinstance(entry, dict):
+                raise cloud.CloudError("invalid worker log entry")
+        if "pageToken" in query:
+            token = query["pageToken"]
+            if token in seen:
+                raise cloud.CloudError("repeated worker log cursor")
+            seen.add(token)
+            if len(seen) >= MAX_LOG_PAGES or attempt + 1 == MAX_LOG_REQUESTS:
+                raise cloud.CloudError("incomplete worker log pagination")
+            continue
+        if entry is not None:
+            payload = entry.get("jsonPayload")
             results.validate_response(payload)
             return payload
-        time.sleep(3)
+        # Only a completed search with zero matches can be retried for ingestion lag.
+        seen.clear()
+        if attempt + 1 < MAX_LOG_REQUESTS:
+            time.sleep(3)
     raise TimeoutError("No matching structured Job log")
-
-
-def utc(stamp):
-    parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-    if parsed.tzinfo != timezone.utc:
-        raise ValueError("Expected UTC execution time")
-    return parsed
 
 
 def job_sample(lab, job):
     execution = execute(lab, job)
-    created = utc(execution["createTime"])
+    created = cloud.utc(execution["createTime"])
     # Same platform condition as UX-04D. startTime has different semantics.
     (started,) = (
-        utc(item["lastTransitionTime"])
+        cloud.utc(item["lastTransitionTime"])
         for item in execution["conditions"]
         if item["type"] == "Started" and item["state"] == "CONDITION_SUCCEEDED"
     )
-    end = utc(execution["completionTime"])
+    end = cloud.utc(execution["completionTime"])
     if not created <= started < end:
         raise ValueError("Inconsistent execution timing")
     return {

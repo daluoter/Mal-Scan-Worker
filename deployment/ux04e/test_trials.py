@@ -123,7 +123,7 @@ class JobTests(unittest.TestCase):
         }
         self.done = {"name": self.operation, "done": True, "response": self.execution}
         self.request = self.enterContext(patch.object(cloud, "request"))
-        self.enterContext(patch.object(trials.time, "sleep"))
+        self.sleep = self.enterContext(patch.object(trials.time, "sleep"))
 
     def test_poll_one_job_and_its_stdout_using_started_condition(self):
         self.request.side_effect = [
@@ -163,6 +163,8 @@ class JobTests(unittest.TestCase):
             f'labels."run.googleapis.com/execution_name"="{self.execution_id}"',
             'log_id("run.googleapis.com/stdout")',
             'jsonPayload.scope="ux04e_fixed_scan"',
+            'timestamp>="2026-12-15T11:55:00+00:00"',
+            'timestamp<="2026-12-15T12:06:05.125000+00:00"',
         ):
             self.assertIn(clause, query["filter"].split(" AND "))
 
@@ -219,16 +221,115 @@ class JobTests(unittest.TestCase):
                 with self.assertRaises((KeyError, ValueError)):
                     trials.job_sample(self.lab, self.job)
 
-    def test_log_must_be_present_unique_and_valid(self):
+    def test_shared_single_match_with_cursor_and_empty_tail_runs_job_once(self):
+        target = cloud.Lab(
+            cloud.SHARED_PROJECT,
+            self.lab.image.replace("test-lab", cloud.SHARED_PROJECT),
+            self.lab.run_id,
+            same_project=True,
+        )
+        job = target.parent + "/jobs/" + target.name("job")
+        execution = dict(
+            self.execution,
+            name=job + "/executions/" + self.execution_id,
+            template=target._spec("job")["template"]["template"],
+        )
+        done = dict(self.done, name=target.parent + "/operations/op-1", response=execution)
+        pages = [{"entries": [{"jsonPayload": PAYLOAD}], "nextPageToken": "more/+="}, {}]
+        target._job_verified = True
+        with patch.object(cloud, "_send", side_effect=[done, *pages]) as api:
+            sample = trials.job_sample(target, job)
+        self.assertEqual(sample["response"], PAYLOAD)
+        self.assertEqual(sample["elapsed_ms"], 65_125)
+        query = target.log_query(execution)
+        self.assertEqual(
+            api.call_args_list,
+            [
+                call("POST", cloud.RUN + job + ":run", {}),
+                call("POST", cloud.LOGGING, query),
+                call("POST", cloud.LOGGING, dict(query, pageToken="more/+=")),
+            ],
+        )
+        self.sleep.assert_not_called()
+
+    def test_empty_pages_continue_and_only_empty_complete_search_polls_again(self):
+        self.request.side_effect = [
+            {"nextPageToken": "a"},
+            {"entries": []},
+            {"entries": [], "nextPageToken": "a"},
+            {"nextPageToken": "b"},
+            {"entries": [{"jsonPayload": PAYLOAD}], "nextPageToken": "c"},
+            {"entries": [], "nextPageToken": ""},
+        ]
+        self.assertEqual(trials.read_log(self.lab, self.execution), PAYLOAD)
+        query = self.lab.log_query(self.execution)
+        self.assertEqual(
+            self.request.call_args_list,
+            [
+                call("POST", cloud.LOGGING, dict(query, pageToken=t) if t else query)
+                for t in (None, "a", None, "a", "b", "c")
+            ],
+        )
+        self.sleep.assert_called_once_with(3)
+
+    def test_multiple_worker_logs_on_same_or_later_page_are_ambiguous(self):
         entry = {"jsonPayload": PAYLOAD}
-        for response in (
-            {"entries": [entry, entry]},
-            {"entries": [entry], "nextPageToken": "more"},
-            {"entries": [{"jsonPayload": dict(PAYLOAD, workspace_clean=False)}]},
+        for pages in (
+            [{"entries": [entry, entry]}],
+            [
+                {"entries": [entry], "nextPageToken": "a"},
+                {"nextPageToken": "b"},
+                {"entries": [entry]},
+            ],
         ):
-            self.request.side_effect = [response]
+            self.request.side_effect = pages
+            with self.assertRaisesRegex(cloud.CloudError, "multiple worker logs"):
+                trials.read_log(self.lab, self.execution)
+        self.sleep.assert_not_called()
+
+    def test_malformed_pages_and_cursors_fail_without_disclosing_data(self):
+        for page in (
+            [],
+            {"entries": None},
+            {"entries": {}},
+            {"entries": [None]},
+            *({"nextPageToken": value} for value in (None, 0, [], " ", "bad\n", "x" * 8193)),
+        ):
+            self.request.side_effect = [
+                {"entries": [{"jsonPayload": PAYLOAD}], "nextPageToken": "private"},
+                page,
+            ]
+            with self.assertRaises(cloud.CloudError) as error:
+                trials.read_log(self.lab, self.execution)
+            self.assertNotIn("private", str(error.exception))
+        self.sleep.assert_not_called()
+
+    def test_unfinished_search_never_accepts_partial_result_or_replays_job(self):
+        match = {"entries": [{"jsonPayload": PAYLOAD}], "nextPageToken": "private"}
+        for pages, reason in (
+            ([match, {"nextPageToken": "b"}, {"nextPageToken": "private"}], "repeated"),
+            (
+                [match] + [{"nextPageToken": str(i)} for i in range(trials.MAX_LOG_PAGES - 1)],
+                "incomplete",
+            ),
+            ([{}] * (trials.MAX_LOG_REQUESTS - 1) + [match], "incomplete"),
+        ):
+            self.request.reset_mock()
+            self.request.side_effect = pages
+            with self.assertRaisesRegex(cloud.CloudError, reason) as error:
+                trials.read_log(self.lab, self.execution)
+            self.assertNotIn("private", str(error.exception))
+            self.assertEqual(self.request.call_count, len(pages))
+            self.assertTrue(all(c.args[1] == cloud.LOGGING for c in self.request.call_args_list))
+
+    def test_log_must_be_present_and_valid(self):
+        for entry in ({}, {"jsonPayload": dict(PAYLOAD, workspace_clean=False)}):
+            self.request.side_effect = [{"nextPageToken": "a"}, {"entries": [entry]}]
             with self.assertRaises(ValueError):
                 trials.read_log(self.lab, self.execution)
+        self.request.reset_mock()
         self.request.side_effect = [{}] * 20
         with self.assertRaises(TimeoutError):
             trials.read_log(self.lab, self.execution)
+        self.assertEqual(self.request.call_count, 20)
+        self.assertEqual(self.sleep.call_count, 19)
